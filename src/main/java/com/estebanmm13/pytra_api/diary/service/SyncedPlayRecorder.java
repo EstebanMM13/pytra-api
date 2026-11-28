@@ -13,6 +13,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.util.Objects;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 
@@ -27,12 +28,13 @@ import java.time.LocalDate;
  * lose each other's delta.
  *
  * <p>The lines it writes are "auto" lines ({@link DiaryEntryGame#isAutoSynced()}) and RECORD ONLY
- * ({@code countsHours = false}): the sync already added the hours to the run or online playtime, so totals,
- * year stats and online diary hours never see them twice. Only the activity heatmap (every diary line)
- * shows them.
+ * ({@code countsHours = false}): the sync already added the hours to the run or online playtime, so totals
+ * never see them twice. The per-year and per-month stats do read them, to date those synced hours on the day
+ * they were played (see {@code DiaryEntryGameRepository}), as does the activity heatmap (every diary line).
  *
- * <p>One auto line per game and day: later syncs of the same day add their delta to it (Steam and PSN
- * linked to the same game share it). A line the user wrote for that game and day is never touched; the
+ * <p>One auto line per game and day: later syncs of the same day add their delta to it when it went to the
+ * same place (the same run, or the online playtime), so the line always dates exactly the hours it put in
+ * the game; a delta that went elsewhere is not recorded. A line the user wrote for that game and day is never touched; the
  * observed play is then not recorded (a day holds one line per game).
  */
 @Slf4j
@@ -118,11 +120,13 @@ public class SyncedPlayRecorder {
                     .countsHours(false)
                     .autoSynced(true)
                     .build());
-        } else if (line.isAutoSynced()) {
+        } else if (line.isAutoSynced() && Objects.equals(line.getExperienceId(), experienceId)) {
             line.setHours(merge(line.getHours(), delta));
-            if (experienceId != null) {
-                line.setExperienceId(experienceId);
-            }
+        } else if (line.isAutoSynced()) {
+            // The line dates hours of another place (a run the user moved it to, the other link's run, the
+            // online playtime): merging would make an edit or a removal move these hours out of the wrong place.
+            log.debug("Diary {} auto line of game {} points elsewhere; synced play not recorded", date, gameId);
+            return;
         } else {
             log.debug("Diary {} already has a user line for game {}; synced play not recorded", date, gameId);
             return;

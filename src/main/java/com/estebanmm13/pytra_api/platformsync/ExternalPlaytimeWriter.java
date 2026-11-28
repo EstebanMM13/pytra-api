@@ -85,11 +85,9 @@ public class ExternalPlaytimeWriter {
         if (game.getReviewStatus() != ReviewStatus.CONFIRMED) {
             return false;
         }
-        boolean added = game.getCategory() == GameCategory.HYBRID
-                ? hybridPlaytimeReconciler.applySyncedChange(link, baselineMinutes, now)
-                : addDelta(link, game, (currentMinutes - baselineMinutes) / 60.0, now);
-        recordInDiary(link, game, currentMinutes - baselineMinutes, previousSyncAt, now);
-        return added;
+        long recordMinutes = applyDelta(link, game, baselineMinutes, currentMinutes - baselineMinutes, now);
+        recordInDiary(link, game, recordMinutes, previousSyncAt, now);
+        return recordMinutes > 0;
     }
 
     /**
@@ -112,11 +110,22 @@ public class ExternalPlaytimeWriter {
         if (game.getReviewStatus() != ReviewStatus.CONFIRMED) {
             return false;
         }
-        boolean added = game.getCategory() == GameCategory.HYBRID
-                ? hybridPlaytimeReconciler.applySyncedChange(link, baselineMinutes, now)
-                : addDelta(link, game, deltaMinutes / 60.0, now);
-        recordInDiary(link, game, deltaMinutes, day);
-        return added;
+        long recordMinutes = applyDelta(link, game, baselineMinutes, deltaMinutes, now);
+        recordInDiary(link, game, recordMinutes, day);
+        return recordMinutes > 0;
+    }
+
+    /**
+     * Adds a positive delta where it belongs and returns the minutes the game actually got, which is what the
+     * diary records so its line dates exactly those hours: all of them, or for a HYBRID game only the rise of
+     * its online share (the rest is already inside its runs on the synced platform).
+     */
+    private long applyDelta(GamePlatformLink link, Game game, long baselineMinutes, long deltaMinutes,
+                            LocalDateTime now) {
+        if (game.getCategory() == GameCategory.HYBRID) {
+            return Math.round(hybridPlaytimeReconciler.applySyncedChangeHours(link, baselineMinutes, now) * 60);
+        }
+        return addDelta(link, game, deltaMinutes / 60.0, now) ? deltaMinutes : 0;
     }
 
     /**

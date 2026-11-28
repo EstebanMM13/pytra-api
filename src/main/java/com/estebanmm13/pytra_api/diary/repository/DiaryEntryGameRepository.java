@@ -22,28 +22,30 @@ public interface DiaryEntryGameRepository extends JpaRepository<DiaryEntryGame, 
     List<DiaryEntryGame> findAllByUserIdAndGameIdLatestFirst(@Param("userId") Long userId, @Param("gameId") Long gameId);
 
     /**
-     * Online diary hours per year: lines whose hours were added to the game's online playtime
-     * ({@code countsHours} and no run). Lines added to a run are already in that run's hours, and lines of
-     * synced games that never counted are left out, so the year stats never count an hour twice.
+     * Online diary hours per year: lines whose hours are in the game's online playtime and no run: the
+     * user's lines that counted ({@code countsHours}) and the sync's auto lines ({@code autoSynced}: the sync
+     * added those hours, the line dates them). Lines added to a run are already in that run's hours, and the
+     * user's record-only lines of synced games are left out, so the year stats never count an hour twice.
      */
     @Query("""
             SELECT new com.estebanmm13.pytra_api.diary.repository.OnlineDiaryYearHours(
                        extract(year from e.entryDate), SUM(g.hours))
             FROM DiaryEntryGame g JOIN g.entry e
-            WHERE e.userId = :userId AND g.countsHours = true AND g.experienceId IS NULL
+            WHERE e.userId = :userId AND (g.countsHours = true OR g.autoSynced = true) AND g.experienceId IS NULL
             GROUP BY extract(year from e.entryDate)
             """)
     List<OnlineDiaryYearHours> sumCountedOnlineHoursByYear(@Param("userId") Long userId);
 
     /**
-     * Diary hours added to each run, per day: the lines that count hours and point at a run (they are already
-     * inside that run's hours), so the stats can date those hours instead of spreading them.
+     * Diary hours added to each run, per day: the lines that point at a run and whose hours are inside it (the
+     * user's counted lines and the sync's auto lines), so the stats can date those hours instead of spreading
+     * them.
      */
     @Query("""
             SELECT new com.estebanmm13.pytra_api.diary.repository.RunDiaryDayHours(
                        g.experienceId, e.entryDate, SUM(g.hours))
             FROM DiaryEntryGame g JOIN g.entry e
-            WHERE e.userId = :userId AND g.countsHours = true AND g.experienceId IS NOT NULL
+            WHERE e.userId = :userId AND (g.countsHours = true OR g.autoSynced = true) AND g.experienceId IS NOT NULL
             GROUP BY g.experienceId, e.entryDate
             """)
     List<RunDiaryDayHours> sumCountedRunHoursByDay(@Param("userId") Long userId);
@@ -53,7 +55,7 @@ public interface DiaryEntryGameRepository extends JpaRepository<DiaryEntryGame, 
             SELECT new com.estebanmm13.pytra_api.diary.repository.OnlineDiaryYearGameHours(
                        extract(year from e.entryDate), g.gameId, SUM(g.hours))
             FROM DiaryEntryGame g JOIN g.entry e
-            WHERE e.userId = :userId AND g.countsHours = true AND g.experienceId IS NULL
+            WHERE e.userId = :userId AND (g.countsHours = true OR g.autoSynced = true) AND g.experienceId IS NULL
             GROUP BY extract(year from e.entryDate), g.gameId
             """)
     List<OnlineDiaryYearGameHours> sumCountedOnlineHoursByYearAndGame(@Param("userId") Long userId);
@@ -63,7 +65,7 @@ public interface DiaryEntryGameRepository extends JpaRepository<DiaryEntryGame, 
             SELECT new com.estebanmm13.pytra_api.diary.repository.OnlineDiaryMonthHours(
                        extract(month from e.entryDate), g.gameId, SUM(g.hours), COUNT(g))
             FROM DiaryEntryGame g JOIN g.entry e
-            WHERE e.userId = :userId AND g.countsHours = true AND g.experienceId IS NULL
+            WHERE e.userId = :userId AND (g.countsHours = true OR g.autoSynced = true) AND g.experienceId IS NULL
               AND e.entryDate BETWEEN :from AND :to
             GROUP BY extract(month from e.entryDate), g.gameId
             """)
@@ -106,10 +108,11 @@ public interface DiaryEntryGameRepository extends JpaRepository<DiaryEntryGame, 
 
     /**
      * Before a run is deleted: its diary lines stop pointing at it and stop counting, since the run's hours
-     * (diary ones included) go away with it. Nothing is ever subtracted twice.
+     * (diary and synced ones included) go away with it; its auto lines become plain records, so neither the
+     * stats nor a later edit see those hours again. Nothing is ever subtracted twice.
      */
     @Modifying(flushAutomatically = true, clearAutomatically = false)
-    @Query("UPDATE DiaryEntryGame g SET g.experienceId = null, g.countsHours = false WHERE g.experienceId = :experienceId")
+    @Query("UPDATE DiaryEntryGame g SET g.experienceId = null, g.countsHours = false, g.autoSynced = false WHERE g.experienceId = :experienceId")
     int detachRun(@Param("experienceId") Long experienceId);
 
     /**

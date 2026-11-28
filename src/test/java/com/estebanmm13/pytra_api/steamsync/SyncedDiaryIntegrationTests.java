@@ -36,6 +36,7 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -136,7 +137,7 @@ class SyncedDiaryIntegrationTests extends AbstractIntegrationTest {
     }
 
     @Test
-    void autoLinesNeverChangeTotalsOrYearStatsButShowInTheActivityHeatmap() throws Exception {
+    void autoLinesNeverChangeTotalsButDateTheSyncedHoursInTheYearStats() throws Exception {
         library(new SteamOwnedGame(730, "Counter-Strike 2", 600));
         sync();
         confirm(gameIdByName("Counter-Strike 2"), "Counter-Strike 2", "ONLINE");
@@ -152,9 +153,12 @@ class SyncedDiaryIntegrationTests extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalOnlineHours").value(12.0))
                 .andExpect(jsonPath("$.totalSingleplayerHours").value(1.5));
+        // The auto line dates the synced online hours: the year gets today's 2h of Counter-Strike 2.
         performAs(aliceAuth, get("/api/v1/stats/years/{year}", today.getYear()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.onlineHours").value(0.0));
+                .andExpect(jsonPath("$.onlineHours").value(2.0))
+                .andExpect(jsonPath("$.onlineGames[0].hours").value(2.0))
+                .andExpect(jsonPath("$.onlineGames[0].dayCount").value(1));
 
         List<Experience> runs = experienceRepository.findAllByGameIdAndUserId(portalId, alice.getId());
         assertThat(runs).singleElement().satisfies(run -> assertThat(run.getHours()).isEqualTo(1.5));
@@ -262,6 +266,39 @@ class SyncedDiaryIntegrationTests extends AbstractIntegrationTest {
         performAs(aliceAuth, get("/api/v1/diary/{date}", today))
                 .andExpect(jsonPath("$.note").value("Good night"))
                 .andExpect(jsonPath("$.games[0].hours").value(2.0));
+    }
+
+    @Test
+    void correctingAnAutoLineMovesTheGameAndTheYearByTheDifference() throws Exception {
+        library(new SteamOwnedGame(730, "Counter-Strike 2", 600));
+        sync();
+        Long gameId = gameIdByName("Counter-Strike 2");
+        confirm(gameId, "Counter-Strike 2", "ONLINE");
+        library(new SteamOwnedGame(730, "Counter-Strike 2", 720));
+        sync(); // 2h today: online 12h, auto line 2h.
+
+        // The user played 1.5h, not 2h: the game and the year both lose 0.5h, the line stays auto.
+        performAs(aliceAuth, put("/api/v1/diary/{date}", today),
+                "{\"games\": [{\"gameId\": " + gameId + ", \"hours\": 1.5, \"note\": null}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.games[0].autoSynced").value(true))
+                .andExpect(jsonPath("$.games[0].hours").value(1.5));
+        assertThat(onlineHours(gameId)).isEqualTo(11.5);
+        performAs(aliceAuth, get("/api/v1/stats/years/{year}", today.getYear()))
+                .andExpect(jsonPath("$.onlineHours").value(1.5));
+
+        // A later sync the same day still merges into it: 0.5h more in the game, the line and the year.
+        library(new SteamOwnedGame(730, "Counter-Strike 2", 750));
+        sync();
+        assertThat(onlineHours(gameId)).isEqualTo(12.0);
+        performAs(aliceAuth, get("/api/v1/stats/years/{year}", today.getYear()))
+                .andExpect(jsonPath("$.onlineHours").value(2.0));
+
+        // Removing the day takes its hours out of the game and the year.
+        performAs(aliceAuth, delete("/api/v1/diary/{date}", today)).andExpect(status().isNoContent());
+        assertThat(onlineHours(gameId)).isEqualTo(10.0);
+        performAs(aliceAuth, get("/api/v1/stats/years/{year}", today.getYear()))
+                .andExpect(jsonPath("$.onlineHours").value(0.0));
     }
 
     // ---- Helpers -------------------------------------------------------------------------

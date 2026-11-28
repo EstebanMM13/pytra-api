@@ -137,6 +137,14 @@ public class HybridPlaytimeReconciler {
      * @return true when the online hours went up
      */
     public boolean applySyncedChange(GamePlatformLink link, long previousMinutes, LocalDateTime sessionAt) {
+        return applySyncedChangeHours(link, previousMinutes, sessionAt) > 0;
+    }
+
+    /**
+     * Same as {@link #applySyncedChange}, returning the hours the online playtime went up by (0 when it did
+     * not): the part of the play the diary can date as online, the rest being already inside the runs.
+     */
+    public double applySyncedChangeHours(GamePlatformLink link, long previousMinutes, LocalDateTime sessionAt) {
         Game game = link.getGame();
         List<GamePlatformLink> after = new ArrayList<>();
         List<GamePlatformLink> before = new ArrayList<>();
@@ -158,9 +166,9 @@ public class HybridPlaytimeReconciler {
         double shareBefore = SyncedOnlineHours.of(before, runs);
         double shareAfter = SyncedOnlineHours.of(after, runs);
         Platform platform = ExternalPlaytimeWriter.catalogPlatformOf(link, platformService);
-        return shiftOnlineHours(game, shareBefore, shareAfter, sessionAt,
-                (onlinePlaytime, delta) -> OnlinePlatformHours.add(onlinePlaytime, platform, delta))
-                && shareAfter > shareBefore;
+        boolean shifted = shiftOnlineHours(game, shareBefore, shareAfter, sessionAt,
+                (onlinePlaytime, delta) -> OnlinePlatformHours.add(onlinePlaytime, platform, delta));
+        return shifted && shareAfter > shareBefore ? shareAfter - shareBefore : 0.0;
     }
 
     /** {@code moveRows}: moves the per-platform breakdown by the same change as the total. */

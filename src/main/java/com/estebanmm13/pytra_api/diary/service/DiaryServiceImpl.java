@@ -32,7 +32,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -192,17 +191,16 @@ public class DiaryServiceImpl implements DiaryService {
             String field = "games[" + i + "].experienceId";
             DiaryEntryGame oldLine = oldLines.get(game.getGameId());
 
-            // A sync-written line never counts, even once edited or after the game was unlinked: the sync
-            // already added its hours. It stays "auto" only while the user leaves its hours and run as they are
-            // (the web sends the whole day back on every save); any change makes it the user's line.
+            // A sync-written line holds hours the sync already added, to its run or (no run) to the online
+            // playtime, even after the game was unlinked. It stays an auto line: an edit moves only the
+            // difference there (see moveHours), a new run takes its hours along, and later syncs of the day
+            // keep merging into it, so the line always dates exactly the hours it put in the game.
             if (oldLine != null && oldLine.isAutoSynced()) {
                 Long run = game.getExperienceId() != null ? game.getExperienceId() : oldLine.getExperienceId();
                 if (game.getExperienceId() != null && !isRunOf(run, game.getGameId(), userId)) {
                     runErrors.put(field, InvalidRequestException.INVALID_DIARY_RUN);
                 }
-                boolean unchanged = sameDiaryHours(game.getHours(), oldLine.getHours())
-                        && Objects.equals(run, oldLine.getExperienceId());
-                resolved.add(new ResolvedGame(game, null, run, unchanged));
+                resolved.add(new ResolvedGame(game, run != null ? Target.run(run) : Target.online(null), run, true));
                 continue;
             }
 
@@ -401,7 +399,9 @@ public class DiaryServiceImpl implements DiaryService {
      * nothing): only the difference on the same target; otherwise subtract from the old one, add to the new one.
      */
     private void moveHours(Long gameId, DiaryEntryGame old, Target newTarget, BigDecimal newHours, Long userId) {
-        Target oldTarget = old != null && old.isCountsHours() ? new Target(old.getExperienceId(), old.getPlatformId()) : null;
+        // An auto line's hours are in the game as much as a counted line's: the sync put them there.
+        boolean inGame = old != null && (old.isCountsHours() || old.isAutoSynced());
+        Target oldTarget = inGame ? new Target(old.getExperienceId(), old.getPlatformId()) : null;
         BigDecimal oldHours = oldTarget != null ? old.getHours() : BigDecimal.ZERO;
 
         if (Objects.equals(oldTarget, newTarget)) {
@@ -444,8 +444,9 @@ public class DiaryServiceImpl implements DiaryService {
             line.setExperienceId(game.experienceId());
             line.setHours(request.getHours());
             line.setNote(trimToNull(request.getNote()));
-            line.setCountsHours(game.target() != null);
-            line.setPlatformId(game.target() != null ? game.target().platformId() : null);
+            // An auto line keeps countsHours false: its hours came from the sync, not from the diary.
+            line.setCountsHours(game.target() != null && !game.autoSynced());
+            line.setPlatformId(game.target() != null && !game.autoSynced() ? game.target().platformId() : null);
             line.setAutoSynced(game.autoSynced());
             kept.add(request.getGameId());
         }
@@ -524,14 +525,6 @@ public class DiaryServiceImpl implements DiaryService {
                 throw new InvalidRequestException(InvalidRequestException.DUPLICATE_DIARY_GAME);
             }
         }
-    }
-
-    /**
-     * Same hours as stored (NUMERIC(5,2)), whatever the scale sent: the web echoes 1.50 back as 1.5, and a
-     * value is compared at the 2 decimals the column keeps.
-     */
-    static boolean sameDiaryHours(BigDecimal sent, BigDecimal stored) {
-        return sent.setScale(2, RoundingMode.HALF_UP).compareTo(stored.setScale(2, RoundingMode.HALF_UP)) == 0;
     }
 
     private static String trimToNull(String value) {

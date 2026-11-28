@@ -351,13 +351,26 @@ class ExternalPlaytimeWriterTest {
         writer.applySyncedTotal(link(online, ExternalPlatform.STEAM, 600), 660, now);
         verify(syncedPlayRecorder).record(USER_ID, GAME_ID, null, now.toLocalDate(), 60);
 
-        // A HYBRID delta absorbed by the runs adds no online hours, but the user still played.
+    }
+
+    @Test
+    void aHybridDeltaRecordsOnlyTheOnlineHoursItAdded() {
+        // The diary line dates online hours, so it holds what the online playtime got: a delta the PC runs
+        // already hold (synced 30h -> 35h under 40h of runs) adds nothing and records nothing.
+        LocalDateTime now = LocalDateTime.of(2026, 10, 29, 20, 0);
         Game hybrid = game(GameCategory.HYBRID, ReviewStatus.CONFIRMED);
-        GamePlatformLink link = link(hybrid, ExternalPlatform.STEAM, 30 * 60);
-        when(gamePlatformLinkRepository.findAllByUserIdAndGameId(USER_ID, GAME_ID)).thenReturn(List.of(link));
+        GamePlatformLink absorbed = link(hybrid, ExternalPlatform.STEAM, 30 * 60);
+        when(gamePlatformLinkRepository.findAllByUserIdAndGameId(USER_ID, GAME_ID)).thenReturn(List.of(absorbed));
         when(experienceRepository.findAllByGameIdAndUserId(GAME_ID, USER_ID)).thenReturn(List.of(run("PC", 40.0)));
-        writer.applySyncedTotal(link, 35 * 60, now);
-        verify(syncedPlayRecorder).record(USER_ID, GAME_ID, null, now.toLocalDate(), 300);
+        writer.applySyncedTotal(absorbed, 35 * 60, now);
+        verify(syncedPlayRecorder, never()).record(any(), any(), any(), any(), anyLong());
+
+        // 30h -> 35h over 33h of runs: the online share goes 0h -> 2h, and only those 2h are recorded.
+        GamePlatformLink partly = link(hybrid, ExternalPlatform.STEAM, 30 * 60);
+        when(gamePlatformLinkRepository.findAllByUserIdAndGameId(USER_ID, GAME_ID)).thenReturn(List.of(partly));
+        when(experienceRepository.findAllByGameIdAndUserId(GAME_ID, USER_ID)).thenReturn(List.of(run("PC", 33.0)));
+        writer.applySyncedTotal(partly, 35 * 60, now);
+        verify(syncedPlayRecorder).record(USER_ID, GAME_ID, null, now.toLocalDate(), 120);
     }
 
     @Test

@@ -104,12 +104,19 @@ class SyncedPlayRecorderTest {
     }
 
     @Test
-    void mergeKeepsTheKnownRunWhenTheNewDeltaHasNone() {
+    void aDeltaThatWentElsewhereNeverMergesIntoTheAutoLine() {
+        // The line dates hours of RUN; hours added to the online playtime or to another run are not its own,
+        // so merging them would make an edit or a removal move them out of the wrong place.
         DiaryEntry entry = existingDay(autoLine(GAME_ID, RUN, "1"));
 
         recorder.record(USER_ID, GAME_ID, null, DAY, 60);
+        recorder.record(USER_ID, GAME_ID, RUN + 1, DAY, 30);
 
-        assertThat(entry.getGames().getFirst().getExperienceId()).isEqualTo(RUN);
+        assertThat(entry.getGames()).singleElement().satisfies(line -> {
+            assertThat(line.getExperienceId()).isEqualTo(RUN);
+            assertThat(line.getHours()).isEqualByComparingTo("1");
+        });
+        verify(diaryEntryRepository, never()).saveAndFlush(any());
     }
 
     @Test

@@ -42,6 +42,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 class DiaryServiceImplTest {
@@ -393,30 +394,59 @@ class DiaryServiceImplTest {
     }
 
     @Test
-    void sameDiaryHoursIgnoresScale() {
-        assertThat(DiaryServiceImpl.sameDiaryHours(new BigDecimal("1.5"), new BigDecimal("1.50"))).isTrue();
-        assertThat(DiaryServiceImpl.sameDiaryHours(new BigDecimal("2"), new BigDecimal("2.00"))).isTrue();
-        assertThat(DiaryServiceImpl.sameDiaryHours(new BigDecimal("0.33"), new BigDecimal("0.33"))).isTrue();
-        assertThat(DiaryServiceImpl.sameDiaryHours(new BigDecimal("1.25"), new BigDecimal("1.50"))).isFalse();
-    }
-
-    @Test
-    void editingAnAutoLineMakesItTheUsersButStillRecordOnly() {
+    void editingAnAutoLineMovesTheDifferenceWhereTheSyncPutItsHoursAndKeepsItAuto() {
+        // The sync added 1h to the online playtime; the user says it was 3h: 2h more, and the line keeps
+        // dating them (auto, so the stats count it and later syncs of the day still merge into it).
         ownedGame(GameCategory.ONLINE);
         DiaryEntry entry = existingDay(autoLine(null, "1"));
 
         service.saveDay(DAY, day(game(null, "3")), USER_ID);
 
-        verifyNoInteractions(experienceService, onlinePlaytimeService);
+        verify(onlinePlaytimeService).addHours(GAME_ID, new BigDecimal("2"), USER_ID);
+        verifyNoMoreInteractions(onlinePlaytimeService);
+        verifyNoInteractions(experienceService);
         assertThat(entry.getGames()).singleElement().satisfies(line -> {
-            assertThat(line.isAutoSynced()).isFalse();
+            assertThat(line.isAutoSynced()).isTrue();
             assertThat(line.isCountsHours()).isFalse();
             assertThat(line.getHours()).isEqualByComparingTo("3");
         });
     }
 
     @Test
-    void removingAnAutoLineSubtractsNothing() {
+    void loweringTheHoursOfAnAutoLineOfARunTakesThemOutOfThatRun() {
+        ownedGame(GameCategory.SINGLEPLAYER);
+        runs(run(RUN_A, ExperienceStatus.EN_CURSO));
+        when(experienceRepository.findByIdAndUserId(RUN_A, USER_ID))
+                .thenReturn(Optional.of(run(RUN_A, ExperienceStatus.EN_CURSO)));
+        existingDay(autoLine(RUN_A, "1.50"));
+
+        service.saveDay(DAY, day(game(RUN_A, "1")), USER_ID);
+
+        verify(experienceService).addHours(RUN_A, new BigDecimal("-0.50"), USER_ID);
+        verifyNoMoreInteractions(experienceService);
+        verifyNoInteractions(onlinePlaytimeService);
+    }
+
+    @Test
+    void movingAnAutoLineToAnotherRunMovesItsHoursWithIt() {
+        ownedGame(GameCategory.SINGLEPLAYER);
+        runs(run(RUN_A, ExperienceStatus.EN_CURSO), run(RUN_B, ExperienceStatus.EN_CURSO));
+        when(experienceRepository.findByIdAndUserId(RUN_B, USER_ID))
+                .thenReturn(Optional.of(run(RUN_B, ExperienceStatus.EN_CURSO)));
+        DiaryEntry entry = existingDay(autoLine(RUN_A, "1.50"));
+
+        service.saveDay(DAY, day(game(RUN_B, "1.5")), USER_ID);
+
+        verify(experienceService).addHours(RUN_A, new BigDecimal("-1.50"), USER_ID);
+        verify(experienceService).addHours(RUN_B, new BigDecimal("1.5"), USER_ID);
+        assertThat(entry.getGames()).singleElement().satisfies(line -> {
+            assertThat(line.isAutoSynced()).isTrue();
+            assertThat(line.getExperienceId()).isEqualTo(RUN_B);
+        });
+    }
+
+    @Test
+    void removingAnAutoLineSubtractsItsHoursFromWhereTheSyncPutThem() {
         ownedGame(GameCategory.ONLINE);
         existingDay(autoLine(null, "2"));
         DiaryDayRequestDto noteOnly = day();
@@ -424,7 +454,8 @@ class DiaryServiceImplTest {
 
         service.saveDay(DAY, noteOnly, USER_ID);
 
-        verifyNoInteractions(experienceService, onlinePlaytimeService);
+        verify(onlinePlaytimeService).addHours(GAME_ID, new BigDecimal("-2"), USER_ID);
+        verifyNoInteractions(experienceService);
     }
 
     // ---------------------------------------------------------------- online platform of a line
