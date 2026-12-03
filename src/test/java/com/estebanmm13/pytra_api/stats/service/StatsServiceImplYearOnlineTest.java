@@ -109,6 +109,27 @@ class StatsServiceImplYearOnlineTest {
     }
 
     @Test
+    void yearSummaryOnlineGamesAddADlcsHoursToItsBaseGameAndKeepTheTotal() {
+        Game arena = Game.builder().id(2L).name("Arena").build();
+        when(gameRepository.findAllByUserIdWithSagaAndGenres(USER_ID)).thenReturn(List.of(
+                arena, Game.builder().id(4L).name("Arena Season Pass").parentGame(arena).build()));
+        when(diaryEntryGameRepository.sumCountedOnlineHoursByMonthAndGame(
+                USER_ID, LocalDate.of(2024, 1, 1), LocalDate.of(2024, 12, 31))).thenReturn(List.of(
+                new OnlineDiaryMonthHours(3, 2L, new BigDecimal("2.50"), 2L),
+                new OnlineDiaryMonthHours(5, 4L, new BigDecimal("1.00"), 1L)));
+
+        YearSummaryDto summary = service.getYearSummary(USER_ID, 2024);
+
+        assertThat(summary.getOnlineHours()).isEqualTo(3.5);
+        assertThat(summary.getOnlineGames()).singleElement().satisfies(game -> {
+            assertThat(game.getGameId()).isEqualTo(2L);
+            assertThat(game.getGameName()).isEqualTo("Arena");
+            assertThat(game.getHours()).isEqualTo(3.5);
+            assertThat(game.getDayCount()).isEqualTo(3);
+        });
+    }
+
+    @Test
     void yearSummaryWithoutOnlineDiaryLinesHasNoOnlineHours() {
         YearSummaryDto summary = service.getYearSummary(USER_ID, 2024);
 

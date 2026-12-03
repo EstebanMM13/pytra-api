@@ -15,6 +15,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -38,11 +39,22 @@ final class InsightSources {
         this.gameRepository = gameRepository;
     }
 
+    /** DLC -> base game links of the user's games (one projection query). */
+    GameParents gameParents(Long userId) {
+        return GameParents.of(gameRepository, userId);
+    }
+
+    List<GameFacts> confirmedGameFacts(Long userId) {
+        return confirmedGameFacts(userId, gameParents(userId));
+    }
+
     /**
      * Three whole-user queries: game projections, run totals per game and online playtime rows. A game's
      * rating is the mean of its rated runs and its online general rating, each counting once (like the summary).
+     * DLCs are folded: a DLC has no facts of its own, its hours are added to its base game's, and the base
+     * game's rating stays its own.
      */
-    List<GameFacts> confirmedGameFacts(Long userId) {
+    List<GameFacts> confirmedGameFacts(Long userId, GameParents parents) {
         Map<Long, GameRunTotals> runsByGame = new HashMap<>();
         for (GameRunTotals totals : experienceRepository.totalsGroupedByGameId(userId)) {
             runsByGame.put(totals.gameId(), totals);
@@ -52,12 +64,24 @@ final class InsightSources {
             onlineByGame.put(row.gameId(), row);
         }
 
-        List<GameFacts> facts = new ArrayList<>();
-        for (GameReleaseRow game : gameRepository.findReleaseRowsByUserIdAndReviewStatus(userId, ReviewStatus.CONFIRMED)) {
+        List<GameReleaseRow> games = gameRepository.findReleaseRowsByUserIdAndReviewStatus(userId, ReviewStatus.CONFIRMED);
+        Map<Long, Double> ownHours = new LinkedHashMap<>();
+        for (GameReleaseRow game : games) {
             GameRunTotals runs = runsByGame.get(game.gameId());
             OnlinePlaytimeRow online = onlineByGame.get(game.gameId());
-            double hours = (runs != null ? doubleOf(runs.hours()) : 0)
-                    + (online != null ? doubleOf(online.totalHours()) : 0);
+            ownHours.put(game.gameId(), (runs != null ? doubleOf(runs.hours()) : 0)
+                    + (online != null ? doubleOf(online.totalHours()) : 0));
+        }
+        Map<Long, Double> foldedHours = parents.fold(ownHours);
+
+        List<GameFacts> facts = new ArrayList<>();
+        for (GameReleaseRow game : games) {
+            if (parents.isDlc(game.gameId())) {
+                continue;
+            }
+            GameRunTotals runs = runsByGame.get(game.gameId());
+            OnlinePlaytimeRow online = onlineByGame.get(game.gameId());
+            double hours = foldedHours.getOrDefault(game.gameId(), 0.0);
             BigDecimal ratingSum = runs != null ? runs.ratingSum() : null;
             long ratedCount = runs != null && runs.ratedCount() != null ? runs.ratedCount() : 0;
             if (online != null && online.generalRating() != null) {

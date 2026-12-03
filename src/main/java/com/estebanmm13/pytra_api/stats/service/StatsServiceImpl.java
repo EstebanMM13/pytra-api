@@ -102,8 +102,9 @@ public class StatsServiceImpl implements StatsService {
         ExperienceTotals runs = experienceRepository.totalsByUserId(userId);
         OnlinePlaytimeTotals online = onlinePlaytimeRepository.totalsByUserId(userId);
         return new StatsSummaryDto(
-                // Pending games (imported, not reviewed yet) are not in the library.
-                gameRepository.countByUserIdAndReviewStatus(userId, ReviewStatus.CONFIRMED),
+                // Pending games (imported, not reviewed yet) are not in the library; DLCs count as part of their base game.
+                gameRepository.countByUserIdAndReviewStatus(userId, ReviewStatus.CONFIRMED)
+                        - gameRepository.countByUserIdAndReviewStatusAndParentGameIsNotNull(userId, ReviewStatus.CONFIRMED),
                 sagaRepository.countByUserId(userId),
                 longOf(runs.getExperienceCount()),
                 doubleOf(runs.getHoursSum()),
@@ -288,10 +289,13 @@ public class StatsServiceImpl implements StatsService {
     public List<SagaStatDto> getBySaga(Long userId) {
         // Projection rows (game id + saga), in game id order: no entities nor genres are loaded.
         List<GameSagaRow> games = gameRepository.findSagaRowsByUserIdAndReviewStatus(userId, ReviewStatus.CONFIRMED);
-        Map<Long, Double> hoursByGameId = hoursByGameId(userId);
+        GameParents parents = GameParents.of(gameRepository, userId);
+        Map<Long, Double> hoursByGameId = hoursByGameId(userId, parents);
 
+        // A DLC is part of its base game: counted once, under the base game's saga, with the DLC hours.
         Map<Long, Accumulator> bySaga = new LinkedHashMap<>();
         for (GameSagaRow game : games) {
+            if (parents.isDlc(game.gameId())) continue;
             Long sagaId = game.sagaId();
             String sagaName = sagaId != null ? game.sagaName() : "Sin saga";
             Accumulator acc = bySaga.computeIfAbsent(sagaId, id -> new Accumulator(sagaName));
@@ -312,10 +316,13 @@ public class StatsServiceImpl implements StatsService {
     public List<GenreStatDto> getByGenre(Long userId) {
         // One projection row per (game, genre) pair, in game id order: no entities are loaded.
         List<GameGenreRow> gameGenres = gameRepository.findGenreRowsByUserIdAndReviewStatus(userId, ReviewStatus.CONFIRMED);
-        Map<Long, Double> hoursByGameId = hoursByGameId(userId);
+        GameParents parents = GameParents.of(gameRepository, userId);
+        Map<Long, Double> hoursByGameId = hoursByGameId(userId, parents);
 
+        // A DLC is part of its base game: counted once, under the base game's genres, with the DLC hours.
         Map<Long, Accumulator> byGenre = new LinkedHashMap<>();
         for (GameGenreRow gameGenre : gameGenres) {
+            if (parents.isDlc(gameGenre.gameId())) continue;
             Accumulator acc = byGenre.computeIfAbsent(gameGenre.genreId(), id -> new Accumulator(gameGenre.genreName()));
             acc.count++;
             acc.hours += hoursByGameId.getOrDefault(gameGenre.gameId(), 0.0);
@@ -364,12 +371,14 @@ public class StatsServiceImpl implements StatsService {
     public List<MostPlayedGameDto> getMostPlayedSingleplayer(Long userId, int limit) {
         Map<Long, String> gameNames = gameNamesById(userId);
 
-        List<MostPlayedGameDto> result = new ArrayList<>();
+        // A DLC's run hours count for its base game; the DLC is not listed on its own.
+        Map<Long, Double> hoursByGame = new LinkedHashMap<>();
         for (Object[] row : experienceRepository.sumHoursGroupedByGameId(userId)) {
-            Long gameId = (Long) row[0];
-            Double hours = (Double) row[1];
-            result.add(new MostPlayedGameDto(gameId, gameNames.getOrDefault(gameId, "Unknown"), hours));
+            hoursByGame.merge((Long) row[0], (Double) row[1], Double::sum);
         }
+        List<MostPlayedGameDto> result = new ArrayList<>();
+        GameParents.of(gameRepository, userId).fold(hoursByGame).forEach((gameId, hours) ->
+                result.add(new MostPlayedGameDto(gameId, gameNames.getOrDefault(gameId, "Unknown"), hours)));
         result.sort((a, b) -> Double.compare(b.getTotalHours(), a.getTotalHours()));
         return result.stream().limit(clampLimit(limit)).toList();
     }
@@ -378,19 +387,22 @@ public class StatsServiceImpl implements StatsService {
     public List<MostPlayedGameDto> getMostPlayedOnline(Long userId, int limit) {
         Map<Long, String> gameNames = gameNamesById(userId);
 
-        List<MostPlayedGameDto> result = new ArrayList<>();
+        // A DLC's online hours count for its base game; the DLC is not listed on its own.
+        Map<Long, Double> hoursByGame = new LinkedHashMap<>();
         for (OnlinePlaytime onlinePlaytime : onlinePlaytimeRepository.findAllByUserIdOrderByTotalHoursDesc(userId)) {
-            result.add(new MostPlayedGameDto(
-                    onlinePlaytime.getGameId(),
-                    gameNames.getOrDefault(onlinePlaytime.getGameId(), "Unknown"),
-                    onlinePlaytime.getTotalHours()
-            ));
+            hoursByGame.merge(onlinePlaytime.getGameId(),
+                    onlinePlaytime.getTotalHours() != null ? onlinePlaytime.getTotalHours() : 0.0, Double::sum);
         }
+        List<MostPlayedGameDto> result = new ArrayList<>();
+        GameParents.of(gameRepository, userId).fold(hoursByGame).forEach((gameId, hours) ->
+                result.add(new MostPlayedGameDto(gameId, gameNames.getOrDefault(gameId, "Unknown"), hours)));
+        // Stable: without DLCs the repository order (most hours first) is kept as it was.
+        result.sort((a, b) -> Double.compare(b.getTotalHours(), a.getTotalHours()));
         return result.stream().limit(clampLimit(limit)).toList();
     }
 
-    /** Run hours plus online hours per game, matching the library's totalHours. */
-    private Map<Long, Double> hoursByGameId(Long userId) {
+    /** Run hours plus online hours per game, matching the library's totalHours, with DLC hours in their base game. */
+    private Map<Long, Double> hoursByGameId(Long userId, GameParents parents) {
         Map<Long, Double> map = new HashMap<>();
         for (Object[] row : experienceRepository.sumHoursGroupedByGameId(userId)) {
             map.merge((Long) row[0], (Double) row[1], Double::sum);
@@ -398,7 +410,7 @@ public class StatsServiceImpl implements StatsService {
         for (Object[] row : onlinePlaytimeRepository.sumTotalHoursGroupedByGameId(userId)) {
             map.merge((Long) row[0], (Double) row[1], Double::sum);
         }
-        return map;
+        return parents.fold(map);
     }
 
     /** Experiences grouped by {@link ExperiencePeriod#yearOf}, newest year first; undated ones are dropped. */

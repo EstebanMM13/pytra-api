@@ -187,7 +187,9 @@ final class YearSummaryBuilder {
     private YearOnline yearOnline(Long userId, int year, Map<Long, Game> games) {
         double total = 0;
         double[] byMonth = new double[12];
-        // Per game: hours and diary days (Accumulator.count).
+        // Per game: hours and diary days (Accumulator.count). A DLC's online hours count for its base game
+        // (its days are added too, so a day both were played on counts twice).
+        GameParents parents = GameParents.ofGames(games.values());
         Map<Long, Accumulator> byGame = new LinkedHashMap<>();
         for (OnlineDiaryMonthHours row : diaryEntryGameRepository.sumCountedOnlineHoursByMonthAndGame(
                 userId, LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31))) {
@@ -196,8 +198,9 @@ final class YearSummaryBuilder {
             if (row.month() != null) {
                 byMonth[row.month() - 1] += hours;
             }
-            Game game = games.get(row.gameId());
-            Accumulator acc = byGame.computeIfAbsent(row.gameId(),
+            Long gameId = parents.rankingIdOf(row.gameId());
+            Game game = games.get(gameId);
+            Accumulator acc = byGame.computeIfAbsent(gameId,
                     id -> new Accumulator(game != null ? game.getName() : "Unknown"));
             acc.hours += hours;
             acc.count += longOf(row.dayCount());

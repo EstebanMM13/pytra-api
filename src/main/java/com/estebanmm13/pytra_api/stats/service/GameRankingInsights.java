@@ -44,7 +44,9 @@ final class GameRankingInsights {
 
     GameRankingsDto rankings(Long userId, int limit) {
         int cap = clampLimit(limit);
-        List<GameFacts> facts = sources.confirmedGameFacts(userId);
+        GameParents parents = sources.gameParents(userId);
+        // Facts hold base games only (DLC hours folded in); DLC runs stay for the run-based lists.
+        List<GameFacts> facts = sources.confirmedGameFacts(userId, parents);
         Set<Long> confirmed = new HashSet<>();
         facts.forEach(game -> confirmed.add(game.gameId()));
         Map<Long, String> names = new HashMap<>();
@@ -53,17 +55,21 @@ final class GameRankingInsights {
         }
         Map<Long, List<Experience>> runsByGame = new LinkedHashMap<>();
         for (Experience run : experienceRepository.findAllByUserId(userId)) {
-            if (confirmed.contains(run.getGameId())) {
+            if (confirmed.contains(run.getGameId())
+                    || parents.isDlc(run.getGameId()) && confirmed.contains(parents.rankingIdOf(run.getGameId()))) {
                 runsByGame.computeIfAbsent(run.getGameId(), id -> new ArrayList<>()).add(run);
             }
         }
 
+        // Game lists skip DLCs (a DLC's runs are not replays of its base game); the longest runs list runs.
+        Map<Long, List<Experience>> baseGameRuns = new LinkedHashMap<>(runsByGame);
+        baseGameRuns.keySet().removeIf(parents::isDlc);
         return new GameRankingsDto(
-                mostReplayed(runsByGame, names, cap),
+                mostReplayed(baseGameRuns, names, cap),
                 longestRuns(runsByGame, names, cap),
                 shortGems(facts, names, cap),
                 mostDaysPlayed(userId, confirmed, names, cap),
-                longestPending(userId, runsByGame, names, cap));
+                longestPending(userId, runsByGame, parents, names, cap));
     }
 
     private static List<GameRankingsDto.ReplayedGame> mostReplayed(Map<Long, List<Experience>> runsByGame,
@@ -144,9 +150,12 @@ final class GameRankingInsights {
      * instead); all waiting since the game was added.
      */
     private List<GameRankingsDto.PendingGame> longestPending(Long userId, Map<Long, List<Experience>> runsByGame,
-                                                             Map<Long, String> names, int cap) {
+                                                             GameParents parents, Map<Long, String> names, int cap) {
         List<GameRankingsDto.PendingGame> pending = new ArrayList<>();
         for (GameAddedRow game : gameRepository.findAddedRowsByUserIdAndReviewStatus(userId, ReviewStatus.CONFIRMED)) {
+            if (parents.isDlc(game.gameId())) {
+                continue;
+            }
             List<Experience> runs = runsByGame.get(game.gameId());
             boolean unplayed = (runs == null || runs.isEmpty()) && game.category() == GameCategory.SINGLEPLAYER;
             if (Boolean.TRUE.equals(game.backlog()) || unplayed) {

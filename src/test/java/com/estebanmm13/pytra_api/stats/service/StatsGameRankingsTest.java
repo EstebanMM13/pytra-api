@@ -12,6 +12,7 @@ import com.estebanmm13.pytra_api.games.model.GameCategory;
 import com.estebanmm13.pytra_api.games.model.ReviewStatus;
 import com.estebanmm13.pytra_api.games.repository.GameAddedRow;
 import com.estebanmm13.pytra_api.games.repository.GameLabel;
+import com.estebanmm13.pytra_api.games.repository.GameParentRow;
 import com.estebanmm13.pytra_api.games.repository.GameReleaseRow;
 import com.estebanmm13.pytra_api.games.repository.GameRepository;
 import com.estebanmm13.pytra_api.stats.dto.GameRankingsDto;
@@ -226,6 +227,51 @@ class StatsGameRankingsTest {
                         tuple(2L, null, null, LocalDateTime.of(2024, 1, 1, 0, 0)),
                         tuple(4L, null, null, LocalDateTime.of(2024, 1, 1, 0, 0)),
                         tuple(1L, null, null, LocalDateTime.of(2025, 5, 1, 0, 0)));
+    }
+
+    // ---------------------------------------------------------------- DLCs
+
+    /** Delta (4) is a DLC of Alpha (1). */
+    private void deltaIsADlcOfAlpha() {
+        when(gameRepository.findParentRowsByUserId(USER_ID)).thenReturn(List.of(new GameParentRow(4L, 1L)));
+    }
+
+    @Test
+    void topRatedGamesAddTheDlcHoursToItsBaseGameButKeepTheBaseGameRating() {
+        deltaIsADlcOfAlpha();
+        runTotals.add(new GameRunTotals(1L, 12.0, new BigDecimal("8"), 1L));
+        runTotals.add(new GameRunTotals(4L, 3.0, new BigDecimal("10"), 1L));
+
+        assertThat(service.getTopRatedGames(USER_ID, 50))
+                .extracting(TopRatedGameDto::gameName, TopRatedGameDto::rating, TopRatedGameDto::ratedCount,
+                        TopRatedGameDto::hours)
+                .containsExactly(tuple("Alpha", new BigDecimal("8.00"), 1L, 15.0));
+    }
+
+    @Test
+    void gameRankingsNeverListADlcAsAGameOfItsOwn() {
+        deltaIsADlcOfAlpha();
+        run(4L, ExperienceStatus.COMPLETADO, 3);
+        run(4L, ExperienceStatus.COMPLETADO, 4);
+        run(1L, ExperienceStatus.COMPLETADO, 5);
+        run(1L, ExperienceStatus.COMPLETADO, 6);
+        diaryDays.add(new GameDiaryDays(4L, 9L));
+        diaryDays.add(new GameDiaryDays(1L, 2L));
+        runTotals.add(new GameRunTotals(1L, 11.0, new BigDecimal("9"), 2L));
+        runTotals.add(new GameRunTotals(4L, 7.0, new BigDecimal("9"), 2L));
+        addedRows.replaceAll(row -> new GameAddedRow(row.gameId(), row.category(), row.createdAt(), true));
+
+        GameRankingsDto rankings = service.getGameRankings(USER_ID, 50);
+
+        assertThat(rankings.mostReplayed()).extracting(GameRankingsDto.ReplayedGame::gameName).containsExactly("Alpha");
+        assertThat(rankings.mostDaysPlayed()).extracting(GameRankingsDto.DaysPlayedGame::gameName).containsExactly("Alpha");
+        assertThat(rankings.longestPending()).extracting(GameRankingsDto.PendingGame::gameId)
+                .containsExactly(1L, 2L, 3L);
+        // Alpha with its DLC: 18 h, over the short gem cap of 15.
+        assertThat(rankings.shortGems()).isEmpty();
+        // The longest runs list runs, not games: the DLC's runs stay in it.
+        assertThat(rankings.longestRuns()).extracting(GameRankingsDto.LongRun::gameName)
+                .containsExactly("Alpha", "Alpha", "Delta", "Delta");
     }
 
     // ---------------------------------------------------------------- limit

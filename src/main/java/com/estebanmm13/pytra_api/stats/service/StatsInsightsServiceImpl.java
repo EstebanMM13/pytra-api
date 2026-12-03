@@ -33,7 +33,8 @@ import static com.estebanmm13.pytra_api.stats.service.InsightMath.hoursOf;
  *
  * <p>Counting rules shared with the other stats: run figures cover every run of the user (like the summary);
  * game-grouped figures (genres, developers, release eras) cover CONFIRMED games only (like by-genre and
- * by-saga), since pending imports are not in the library yet.
+ * by-saga), since pending imports are not in the library yet. A DLC is part of its base game there: its hours
+ * count for the base game and it is not a game of its own ({@link GameParents}); its rating stays its own.
  *
  * <p>Each larger breakdown lives in its own {@code *Insights} class; this service is their read-only
  * transaction boundary.
