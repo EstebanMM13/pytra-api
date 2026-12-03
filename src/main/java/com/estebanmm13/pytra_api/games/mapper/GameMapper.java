@@ -49,7 +49,9 @@ public class GameMapper {
                 stats != null ? stats.platforms().stream().map(PlatformMapper::legacyCodeOf).distinct().toList() : null,
                 stats != null ? stats.platforms().stream().map(PlatformMapper::toRefDto).toList() : null,
                 stats != null ? stats.lastPlayedAt() : null,
-                stats != null ? stats.lastActivityAt() : null
+                stats != null ? stats.lastActivityAt() : null,
+                game.getParentGame() != null ? game.getParentGame().getId() : null,
+                game.getParentGame() != null ? game.getParentGame().getName() : null
         );
     }
 }

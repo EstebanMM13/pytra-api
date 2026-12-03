@@ -43,6 +43,11 @@ public class Game {
     @JoinColumn(name = "saga_id")
     private Saga saga;
 
+    /** Base game when this game is a DLC; null for standalone games. Same user, CONFIRMED, one level only. See V48. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "parent_game_id")
+    private Game parentGame;
+
     private String coverImageUrl;
 
     @Enumerated(EnumType.STRING)

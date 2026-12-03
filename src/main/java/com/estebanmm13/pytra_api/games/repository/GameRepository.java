@@ -20,8 +20,8 @@ import java.util.Optional;
 public interface GameRepository extends JpaRepository<Game, Long> {
     List<Game> findAllByUserId(Long userId);
     Optional<Game> findByIdAndUserId(Long id, Long userId);
-    /** The game with its saga and genres in the same query: the detail response renders both. */
-    @EntityGraph(attributePaths = {"saga", "genres"})
+    /** The game with its saga, genres and base game in the same query: the detail response renders them. */
+    @EntityGraph(attributePaths = {"saga", "genres", "parentGame"})
     Optional<Game> findWithSagaAndGenresByIdAndUserId(Long id, Long userId);
     /*
      * Name checks fold with LOWER() on both sides, exactly like the unique index ux_games_user_id_name_lower:
@@ -35,8 +35,8 @@ public interface GameRepository extends JpaRepository<Game, Long> {
                                                     @Param("id") Long id);
     long countByUserId(Long userId);
     long countByUserIdAndReviewStatus(Long userId, ReviewStatus reviewStatus);
-    /** With saga and genres in the same query: the pending queues render both. */
-    @EntityGraph(attributePaths = {"saga", "genres"})
+    /** With saga, genres and base game in the same query: the pending queues and the Obsidian export render them. */
+    @EntityGraph(attributePaths = {"saga", "genres", "parentGame"})
     List<Game> findAllByUserIdAndReviewStatus(Long userId, ReviewStatus reviewStatus);
 
     /** Pending games IGDB was never asked about, oldest first. */
@@ -102,6 +102,19 @@ public interface GameRepository extends JpaRepository<Game, Long> {
     List<GameReleaseRow> findReleaseRowsByUserIdAndReviewStatus(@Param("userId") Long userId,
                                                                 @Param("reviewStatus") ReviewStatus reviewStatus);
 
-    @Query("SELECT DISTINCT g FROM Game g LEFT JOIN FETCH g.saga LEFT JOIN FETCH g.genres WHERE g.userId = :userId ORDER BY g.id")
+    /** Every game of the user with its saga, genres and base game (DLCs) fetched in the same query. */
+    @Query("SELECT DISTINCT g FROM Game g LEFT JOIN FETCH g.saga LEFT JOIN FETCH g.genres LEFT JOIN FETCH g.parentGame "
+            + "WHERE g.userId = :userId ORDER BY g.id")
     List<Game> findAllByUserIdWithSagaAndGenres(@Param("userId") Long userId);
+
+    /** True when some game (a DLC) has this game as its base game. */
+    boolean existsByParentGameId(Long parentGameId);
+
+    /** DLCs of the user in that review status (games with a base game). */
+    long countByUserIdAndReviewStatusAndParentGameIsNotNull(Long userId, ReviewStatus reviewStatus);
+
+    /** Every DLC of the user with its base game id (games without a base game are absent). */
+    @Query("SELECT new com.estebanmm13.pytra_api.games.repository.GameParentRow(g.id, g.parentGame.id) "
+            + "FROM Game g WHERE g.userId = :userId AND g.parentGame IS NOT NULL")
+    List<GameParentRow> findParentRowsByUserId(@Param("userId") Long userId);
 }

@@ -117,7 +117,9 @@ public class ObsidianExportService {
                 game.getPublisher(),
                 game.getReleaseDate(),
                 online != null ? toOnline(online) : null,
-                toInstant(updatedAt));
+                toInstant(updatedAt),
+                game.getParentGame() != null ? game.getParentGame().getId() : null,
+                game.getParentGame() != null ? game.getParentGame().getName() : null);
     }
 
     private static OnlineDto toOnline(OnlinePlaytime online) {

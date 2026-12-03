@@ -31,6 +31,12 @@ public class GameRequestDto {
 
     private Long sagaId;
 
+    /**
+     * Base game when this game is a DLC; null = standalone game. Like sagaId, an update without it clears it.
+     * The base game must be one of the user's CONFIRMED games and not a DLC itself.
+     */
+    private Long parentGameId;
+
     private String coverImageUrl;
 
     private Set<Long> genreIds = new HashSet<>();

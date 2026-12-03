@@ -122,6 +122,21 @@ class ObsidianExportServiceTest {
     }
 
     @Test
+    void aDlcCarriesItsBaseGameIdAndNameAndStandaloneGamesDoNot() {
+        Game base = Game.builder().id(1L).userId(USER).name("Outer Wilds").reviewStatus(ReviewStatus.CONFIRMED)
+                .updatedAt(T1).build();
+        Game dlc = Game.builder().id(2L).userId(USER).name("Echoes of the Eye").parentGame(base)
+                .reviewStatus(ReviewStatus.CONFIRMED).updatedAt(T1).build();
+        when(gameRepository.findAllByUserIdAndReviewStatus(USER, ReviewStatus.CONFIRMED)).thenReturn(List.of(dlc, base));
+
+        ObsidianExportDto export = service.export(USER);
+
+        assertThat(export.games()).extracting(GameDto::id, GameDto::parentGameId, GameDto::parentGameName)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(1L, null, null),
+                        org.assertj.core.groups.Tuple.tuple(2L, 1L, "Outer Wilds"));
+    }
+
+    @Test
     void emptyLibraryExportsEmptyLists() {
         ObsidianExportDto export = service.export(USER);
 

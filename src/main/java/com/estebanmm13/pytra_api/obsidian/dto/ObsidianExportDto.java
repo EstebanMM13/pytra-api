@@ -22,7 +22,11 @@ public record ObsidianExportDto(
     public record SagaDto(Long id, String name, Instant updatedAt) {
     }
 
-    /** {@code updatedAt} is the latest change of the game or of its online playtime. */
+    /**
+     * {@code updatedAt} is the latest change of the game or of its online playtime. {@code parentGameId} and
+     * {@code parentGameName} name the base game of a DLC (both null for standalone games); added in place
+     * (additive, so the schema version stays).
+     */
     public record GameDto(
             Long id,
             String name,
@@ -33,7 +37,9 @@ public record ObsidianExportDto(
             String publisher,
             LocalDate releaseDate,
             OnlineDto online,
-            Instant updatedAt) {
+            Instant updatedAt,
+            Long parentGameId,
+            String parentGameName) {
     }
 
     public record OnlineDto(Double totalHours, List<String> platforms, BigDecimal rating,

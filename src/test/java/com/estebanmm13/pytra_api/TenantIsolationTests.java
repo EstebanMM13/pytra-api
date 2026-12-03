@@ -314,6 +314,24 @@ class TenantIsolationTests extends AbstractIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.sagaId").doesNotExist());
         }
+
+        @Test
+        void otherUserCannotUseForeignGameAsBaseGame() throws Exception {
+            perform(post("/api/v1/games"), bobAuth,
+                    GAME_JSON.formatted("Bob DLC", ", \"parentGameId\": " + aliceGameId))
+                    .andExpect(status().isNotFound());
+
+            Long bobGameId = readId(perform(post("/api/v1/games"), bobAuth, GAME_JSON.formatted("Bob Game", ""))
+                    .andExpect(status().isCreated()).andReturn());
+            perform(put("/api/v1/games/{id}", bobGameId), bobAuth,
+                    GAME_JSON.formatted("Bob Game", ", \"parentGameId\": " + aliceGameId))
+                    .andExpect(status().isNotFound());
+
+            perform(get("/api/v1/games/{id}", bobGameId), bobAuth)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.parentGameId").doesNotExist())
+                    .andExpect(jsonPath("$.parentGameName").doesNotExist());
+        }
     }
 
     @Nested

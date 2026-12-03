@@ -65,6 +65,27 @@ class AccountExportWriterTest {
     }
 
     @Test
+    void aDlcExportsItsBaseGameInTheLastCsvColumnAndInMarkdown() {
+        Game dlc = Game.builder().id(3L).name("Shadow of the Erdtree").parentGame(elden).genres(Set.of())
+                .reviewStatus(ReviewStatus.CONFIRMED).build();
+        ExportData withDlc = new ExportData("Esteban", LocalDateTime.of(2026, 10, 9, 12, 0), List.of(elden, dlc),
+                Map.of(1L, List.of(run)), Map.of(), List.of(), List.of());
+
+        String csv = AccountExportWriter.csv(withDlc);
+        String[] lines = csv.substring(1).split("\r\n");
+
+        // Existing columns keep their order; the base game is appended after them.
+        assertThat(lines[0]).endsWith(",notes,baseGame");
+        assertThat(lines[1]).startsWith("Elden Ring,").endsWith(",");
+        assertThat(lines[2]).startsWith("Shadow of the Erdtree,").endsWith(",Elden Ring");
+        assertThat(lines[2].split(",", -1)).hasSize(AccountExportWriter.CSV_HEADER.size());
+
+        String md = AccountExportWriter.markdown(withDlc);
+        assertThat(md).contains("## Shadow of the Erdtree\n\n- **Base game:** [[Elden Ring]]\n");
+        assertThat(md.substring(0, md.indexOf("## Shadow"))).doesNotContain("Base game");
+    }
+
+    @Test
     void platformIsExportedByCatalogNameAndNeutralized() {
         Experience handheld = Experience.builder()
                 .id(11L).gameId(1L).runLabel("Handheld").status(ExperienceStatus.COMPLETADO).hours(1.0)

@@ -25,7 +25,9 @@ public final class AccountExportWriter {
     static final List<String> CSV_HEADER = List.of(
             "gameName", "developer", "publisher", "releaseDate", "category", "saga", "genres", "reviewStatus",
             "onlineHours", "onlinePlatforms", "onlinePlatinum", "onlineFullCompletion", "runLabel", "year", "status", "rating", "hours", "startDate", "endDate", "platform",
-            "platinum", "fullCompletion", "replay", "summary", "pros", "cons", "notes");
+            "platinum", "fullCompletion", "replay", "summary", "pros", "cons", "notes",
+            // Appended after the original columns so existing spreadsheet imports keep working.
+            "baseGame");
 
     /** Lets Excel detect UTF-8 (accents in game names). */
     private static final String UTF8_BOM = "﻿";
@@ -61,10 +63,12 @@ public final class AccountExportWriter {
                     text(onlinePlatformNames(data, game)),
                     value(onlineFlag(data, game, OnlinePlaytime::getPlatinum)),
                     value(onlineFlag(data, game, OnlinePlaytime::getFullCompletion)));
+            String baseGame = text(baseGameName(game));
             List<Experience> runs = data.experiencesByGame().getOrDefault(game.getId(), List.of());
             if (runs.isEmpty()) {
                 List<String> row = new ArrayList<>(gameColumns);
-                while (row.size() < CSV_HEADER.size()) row.add("");
+                while (row.size() < CSV_HEADER.size() - 1) row.add("");
+                row.add(baseGame);
                 appendCsvRow(out, row);
             }
             for (Experience run : runs) {
@@ -85,7 +89,8 @@ public final class AccountExportWriter {
                         text(run.getSummary()),
                         text(run.getPros()),
                         text(run.getCons()),
-                        text(run.getNotes())));
+                        text(run.getNotes()),
+                        baseGame));
                 appendCsvRow(out, row);
             }
         }
@@ -108,6 +113,8 @@ public final class AccountExportWriter {
 
         for (Game game : data.games()) {
             out.append("\n## ").append(heading(game.getName())).append("\n\n");
+            String baseGame = baseGameName(game);
+            field(out, "Base game", baseGame != null ? "[[" + singleLine(baseGame) + "]]" : null);
             field(out, "Developer", game.getDeveloper());
             field(out, "Publisher", game.getPublisher());
             field(out, "Release date", value(game.getReleaseDate()));
@@ -236,6 +243,11 @@ public final class AccountExportWriter {
                 .sorted(PlatformMapper.CATALOG_ORDER)
                 .map(Platform::getName)
                 .collect(Collectors.joining(", "));
+    }
+
+    /** Name of the base game when the game is a DLC; null for standalone games. */
+    private static String baseGameName(Game game) {
+        return game.getParentGame() != null ? game.getParentGame().getName() : null;
     }
 
     private static String genreNames(Game game) {

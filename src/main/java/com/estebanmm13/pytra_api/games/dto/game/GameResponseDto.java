@@ -57,4 +57,7 @@ public class GameResponseDto {
     private LocalDate lastPlayedAt;
     /** Latest of lastPlayedAt and the online playtime's last session date; null when neither is known. */
     private LocalDate lastActivityAt;
+    /** Base game when this game is a DLC; both null for standalone games. */
+    private Long parentGameId;
+    private String parentGameName;
 }
