@@ -13,6 +13,7 @@ import com.estebanmm13.pytra_api.platformsync.PendingGameConfirmer;
 import com.estebanmm13.pytra_api.platformsync.PendingGameEnricher;
 import com.estebanmm13.pytra_api.platformsync.PendingReviewQueue;
 import com.estebanmm13.pytra_api.platformsync.PlatformLinkRemover;
+import com.estebanmm13.pytra_api.platformsync.SyncedTitleLinker;
 import com.estebanmm13.pytra_api.steamsync.client.SteamWebApiClient;
 import com.estebanmm13.pytra_api.steamsync.dto.SteamPendingGameDto;
 import com.estebanmm13.pytra_api.steamsync.model.SteamLink;
@@ -125,7 +126,8 @@ class SteamSharedPendingGameTest {
     private SteamSyncServiceImpl syncService() {
         return new SteamSyncServiceImpl(steamLinkRepository, mock(SteamWebApiClient.class), mock(SteamLibraryImporter.class),
                 new SteamSyncGuard(), mock(PendingGameConfirmer.class), pendingReviewQueue, remover,
-                gameRepository, linkRepository, steamIgnoredAppRepository, gameMapper, transactionManager);
+                gameRepository, linkRepository, steamIgnoredAppRepository, gameMapper, transactionManager,
+                new SyncedTitleLinker(linkRepository, gameRepository));
     }
 
     private SteamLinkServiceImpl linkService() {

@@ -376,6 +376,71 @@ class SteamIntegrationTests extends AbstractIntegrationTest {
         sync(aliceAuth).andExpect(jsonPath("$.newGamesPending").value(1));
     }
 
+    @Test
+    void pendingAppLinkedToALibraryGameOnlyAddsLaterHours() throws Exception {
+        link(alice);
+        Long gameId = createGame(aliceAuth, "Contraataque", "ONLINE");
+        library(new SteamOwnedGame(730, "Counter-Strike 2", 600));
+        sync(aliceAuth).andExpect(jsonPath("$.newGamesPending").value(1));
+        Long pendingId = gameIdByName("Counter-Strike 2");
+
+        perform(put("/api/v1/integrations/steam/pending/{id}/link", pendingId), aliceAuth,
+                "{\"gameId\": " + gameId + "}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(gameId));
+
+        assertThat(gameRepository.findById(pendingId)).isEmpty();
+        assertThat(pendingIds()).isEmpty();
+        assertThat(steamLinkOf(gameId).getLastSyncedPlaytimeMinutes()).isEqualTo(600L);
+        assertThat(onlineHours(gameId)).isZero();
+
+        library(new SteamOwnedGame(730, "Counter-Strike 2", 660));
+        sync(aliceAuth).andExpect(jsonPath("$.gamesUpdated").value(1)).andExpect(jsonPath("$.newGamesPending").value(0));
+
+        assertThat(onlineHours(gameId)).isEqualTo(1.0);
+    }
+
+    @Test
+    void ignoredAppLinkedToALibraryGameTakesItsCurrentPlaytimeAsBaseline() throws Exception {
+        link(alice);
+        Long gameId = createGame(aliceAuth, "Contraataque", "ONLINE");
+        library(new SteamOwnedGame(730, "Counter-Strike 2", 60));
+        sync(aliceAuth);
+        perform(put("/api/v1/integrations/steam/pending/{id}/ignore", gameIdByName("Counter-Strike 2")), aliceAuth)
+                .andExpect(status().isNoContent());
+        library(new SteamOwnedGame(730, "Counter-Strike 2", 600));
+
+        perform(put("/api/v1/integrations/steam/ignored/{appId}/link", "730"), aliceAuth,
+                "{\"gameId\": " + gameId + "}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(gameId));
+
+        assertThat(steamIgnoredAppRepository.countByUserId(alice.getId())).isZero();
+        assertThat(steamLinkOf(gameId).getLastSyncedPlaytimeMinutes()).isEqualTo(600L);
+
+        library(new SteamOwnedGame(730, "Counter-Strike 2", 660));
+        sync(aliceAuth).andExpect(jsonPath("$.gamesUpdated").value(1)).andExpect(jsonPath("$.newGamesPending").value(0));
+
+        assertThat(onlineHours(gameId)).isEqualTo(1.0);
+    }
+
+    @Test
+    void ignoredAppNoLongerInTheLibraryCannotBeLinked() throws Exception {
+        link(alice);
+        Long gameId = createGame(aliceAuth, "Contraataque", "ONLINE");
+        library(new SteamOwnedGame(730, "Counter-Strike 2", 60));
+        sync(aliceAuth);
+        perform(put("/api/v1/integrations/steam/pending/{id}/ignore", gameIdByName("Counter-Strike 2")), aliceAuth)
+                .andExpect(status().isNoContent());
+        library();
+
+        perform(put("/api/v1/integrations/steam/ignored/{appId}/link", "730"), aliceAuth,
+                "{\"gameId\": " + gameId + "}")
+                .andExpect(status().isNotFound());
+
+        assertThat(steamIgnoredAppRepository.countByUserId(alice.getId())).isEqualTo(1);
+    }
+
     // ---- Status / unlink / relink --------------------------------------------------------
 
     @Test

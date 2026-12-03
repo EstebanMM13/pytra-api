@@ -15,4 +15,6 @@ public interface SteamSyncService {
     void ignorePending(Long gameId, Long userId);
     List<SteamIgnoredAppDto> getIgnored(Long userId);
     void unignore(String appId, Long userId);
+    GameResponseDto linkPending(Long gameId, Long targetGameId, Long userId);
+    GameResponseDto linkIgnored(String appId, Long targetGameId, Long userId);
 }

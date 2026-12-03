@@ -10,6 +10,7 @@ import com.estebanmm13.pytra_api.steamsync.dto.SteamStatusDto;
 import com.estebanmm13.pytra_api.steamsync.dto.SteamSyncResultDto;
 import com.estebanmm13.pytra_api.steamsync.service.SteamLinkService;
 import com.estebanmm13.pytra_api.steamsync.service.SteamSyncService;
+import com.estebanmm13.pytra_api.platformsync.dto.LinkToGameRequestDto;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -78,6 +79,29 @@ public class SteamSyncController {
     @GetMapping("/ignored")
     public ResponseEntity<List<SteamIgnoredAppDto>> getIgnored() {
         return ResponseEntity.ok(steamSyncService.getIgnored(currentUserResolver.getCurrentUserId()));
+    }
+
+    /**
+     * Links the pending game's Steam app to a library game the name match missed and deletes the placeholder.
+     * Only play after this moment is added to that game. 404 when either game is not found, 409 when the
+     * library game is already linked on that platform.
+     */
+    @PutMapping("/pending/{gameId}/link")
+    public ResponseEntity<GameResponseDto> linkPending(
+            @PathVariable Long gameId,
+            @Valid @RequestBody LinkToGameRequestDto request) {
+        return ResponseEntity.ok(steamSyncService.linkPending(gameId, request.gameId(), currentUserResolver.getCurrentUserId()));
+    }
+
+    /**
+     * Links an ignored Steam app to a library game and takes it off the ignore list. Its current playtime is read
+     * from the platform as the baseline, so only later play is added. 404 when it is no longer in the library.
+     */
+    @PutMapping("/ignored/{appId}/link")
+    public ResponseEntity<GameResponseDto> linkIgnored(
+            @PathVariable String appId,
+            @Valid @RequestBody LinkToGameRequestDto request) {
+        return ResponseEntity.ok(steamSyncService.linkIgnored(appId, request.gameId(), currentUserResolver.getCurrentUserId()));
     }
 
     @DeleteMapping("/ignored/{appId}")

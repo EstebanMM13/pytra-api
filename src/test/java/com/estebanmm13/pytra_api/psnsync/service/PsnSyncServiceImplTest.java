@@ -13,6 +13,7 @@ import com.estebanmm13.pytra_api.games.repository.GameRepository;
 import com.estebanmm13.pytra_api.platformsync.PendingGameConfirmer;
 import com.estebanmm13.pytra_api.platformsync.PendingReviewQueue;
 import com.estebanmm13.pytra_api.platformsync.PlatformLinkRemover;
+import com.estebanmm13.pytra_api.platformsync.SyncedTitleLinker;
 import com.estebanmm13.pytra_api.psnsync.client.PsnApiClient;
 import com.estebanmm13.pytra_api.psnsync.client.PsnPlayedGamesResult;
 import com.estebanmm13.pytra_api.psnsync.dto.PsnPendingGameDto;
@@ -67,7 +68,8 @@ class PsnSyncServiceImplTest {
                 psnLibraryImporter, syncGuard, mock(PendingGameConfirmer.class),
                 pendingReviewQueue, new PlatformLinkRemover(gamePlatformLinkRepository, gameRepository),
                 gameRepository, gamePlatformLinkRepository, psnIgnoredTitleRepository,
-                gameMapper, mock(PlatformTransactionManager.class));
+                gameMapper, mock(PlatformTransactionManager.class),
+                new SyncedTitleLinker(gamePlatformLinkRepository, gameRepository));
         game = Game.builder().id(GAME_ID).userId(USER_ID).name("Ghost of Tsushima")
                 .reviewStatus(ReviewStatus.PENDING_REVIEW).build();
         when(gameRepository.findByIdAndUserId(GAME_ID, USER_ID)).thenReturn(Optional.of(game));

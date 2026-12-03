@@ -348,6 +348,110 @@ class PsnIntegrationTests extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.length()").value(0));
     }
 
+    // ---- Manual link to a library game -----------------------------------------------------
+
+    @Test
+    void pendingTitleLinkedToALibraryGameOnlyAddsLaterHours() throws Exception {
+        link(alice);
+        Long gameId = createGameVia(aliceAuth, "The Last of Us Parte I", "");
+        Long runId = createExperienceVia(aliceAuth, gameId,
+                "{\"runLabel\": \"Run 1\", \"status\": \"EN_CURSO\", \"platform\": \"PS5\", \"hours\": 15.0}");
+        library(title("PPSA03000_00", "The Last of Us Part I", ExternalPlatform.PSN_PS5, 600));
+        sync(aliceAuth).andExpect(jsonPath("$.newGamesPending").value(1));
+        Long pendingId = gameIdByName("The Last of Us Part I");
+
+        performAs(aliceAuth, put("/api/v1/integrations/psn/pending/{id}/link", pendingId),
+                "{\"gameId\": " + gameId + "}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(gameId))
+                .andExpect(jsonPath("$.name").value("The Last of Us Parte I"));
+
+        assertThat(gameRepository.findById(pendingId)).isEmpty();
+        performAs(aliceAuth, get("/api/v1/integrations/psn/pending")).andExpect(jsonPath("$.length()").value(0));
+        assertThat(gamePlatformLinkRepository.findByUserIdAndGameIdAndPlatform(alice.getId(), gameId, ExternalPlatform.PSN_PS5))
+                .hasValueSatisfying(link -> assertThat(link.getLastSyncedPlaytimeMinutes()).isEqualTo(600L));
+        assertThat(runHours(gameId)).containsExactly(tuple(runId, 15.0));
+
+        library(title("PPSA03000_00", "The Last of Us Part I", ExternalPlatform.PSN_PS5, 678));
+        sync(aliceAuth).andExpect(jsonPath("$.gamesUpdated").value(1)).andExpect(jsonPath("$.newGamesPending").value(0));
+
+        assertThat(runHours(gameId)).containsExactly(tuple(runId, 16.3));
+    }
+
+    @Test
+    void ignoredTitleLinkedToALibraryGameTakesItsCurrentPlaytimeAsBaseline() throws Exception {
+        link(alice);
+        Long gameId = createGameVia(aliceAuth, "The Last of Us Parte I", "");
+        Long runId = createExperienceVia(aliceAuth, gameId,
+                "{\"runLabel\": \"Run 1\", \"status\": \"EN_CURSO\", \"platform\": \"PS5\", \"hours\": 15.0}");
+        library(title("PPSA03000_00", "The Last of Us Part I", ExternalPlatform.PSN_PS5, 60));
+        sync(aliceAuth);
+        performAs(aliceAuth, put("/api/v1/integrations/psn/pending/{id}/ignore", gameIdByName("The Last of Us Part I")))
+                .andExpect(status().isNoContent());
+        // Played meanwhile: the hours PSN reports at link time are never added.
+        library(title("PPSA03000_00", "The Last of Us Part I", ExternalPlatform.PSN_PS5, 600));
+
+        performAs(aliceAuth, put("/api/v1/integrations/psn/ignored/{titleId}/link", "PPSA03000_00"),
+                "{\"gameId\": " + gameId + "}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(gameId));
+
+        assertThat(psnIgnoredTitleRepository.countByUserId(alice.getId())).isZero();
+        assertThat(gamePlatformLinkRepository.findByUserIdAndGameIdAndPlatform(alice.getId(), gameId, ExternalPlatform.PSN_PS5))
+                .hasValueSatisfying(link -> assertThat(link.getLastSyncedPlaytimeMinutes()).isEqualTo(600L));
+        assertThat(runHours(gameId)).containsExactly(tuple(runId, 15.0));
+
+        library(title("PPSA03000_00", "The Last of Us Part I", ExternalPlatform.PSN_PS5, 678));
+        sync(aliceAuth).andExpect(jsonPath("$.gamesUpdated").value(1)).andExpect(jsonPath("$.newGamesPending").value(0));
+
+        assertThat(runHours(gameId)).containsExactly(tuple(runId, 16.3));
+    }
+
+    @Test
+    void gameAlreadyLinkedOnThatConsoleCannotTakeAnotherTitle() throws Exception {
+        link(alice);
+        Long gameId = createGameVia(aliceAuth, "Bloodborne", "");
+        library(title("CUSA00900_00", "Bloodborne", ExternalPlatform.PSN_PS4, 3000),
+                title("CUSA00207_00", "Bloodborne Asia", ExternalPlatform.PSN_PS4, 60));
+        sync(aliceAuth).andExpect(jsonPath("$.linkedExisting").value(1));
+        Long pendingId = gameIdByName("Bloodborne Asia");
+
+        performAs(aliceAuth, put("/api/v1/integrations/psn/pending/{id}/link", pendingId),
+                "{\"gameId\": " + gameId + "}")
+                .andExpect(status().isConflict());
+
+        assertThat(gameRepository.findById(pendingId)).isPresent();
+        assertThat(gamePlatformLinkRepository.findByUserIdAndPlatformAndExternalId(
+                alice.getId(), ExternalPlatform.PSN_PS4, "CUSA00207_00"))
+                .hasValueSatisfying(link -> assertThat(link.getGame().getId()).isEqualTo(pendingId));
+    }
+
+    @Test
+    void linkingNeedsTheUsersOwnLibraryGame() throws Exception {
+        link(alice);
+        library(title("CUSA00900_00", "Bloodborne", ExternalPlatform.PSN_PS4, 60),
+                title("CUSA00001_00", "Knack", ExternalPlatform.PSN_PS4, 60));
+        sync(aliceAuth);
+        Long pendingId = gameIdByName("Bloodborne");
+        String bobAuth = bearer(createVerifiedUser("psnlinkbob"));
+        Long bobGameId = createGameVia(bobAuth, "Bloodborne", "");
+
+        performAs(bobAuth, put("/api/v1/integrations/psn/pending/{id}/link", pendingId),
+                "{\"gameId\": " + bobGameId + "}")
+                .andExpect(status().isNotFound());
+        performAs(aliceAuth, put("/api/v1/integrations/psn/pending/{id}/link", pendingId),
+                "{\"gameId\": " + bobGameId + "}")
+                .andExpect(status().isNotFound());
+        // Another pending game is not part of the library.
+        performAs(aliceAuth, put("/api/v1/integrations/psn/pending/{id}/link", pendingId),
+                "{\"gameId\": " + gameIdByName("Knack") + "}")
+                .andExpect(status().isNotFound());
+        performAs(aliceAuth, put("/api/v1/integrations/psn/pending/{id}/link", pendingId), "{}")
+                .andExpect(status().isBadRequest());
+
+        assertThat(gameRepository.findById(pendingId)).isPresent();
+    }
+
     // ---- Helpers -------------------------------------------------------------------------
 
     private static String accountId(User user) {

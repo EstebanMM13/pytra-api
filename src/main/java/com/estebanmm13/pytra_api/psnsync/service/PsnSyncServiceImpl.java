@@ -13,8 +13,10 @@ import com.estebanmm13.pytra_api.games.repository.GameRepository;
 import com.estebanmm13.pytra_api.platformsync.PendingGameConfirmer;
 import com.estebanmm13.pytra_api.platformsync.PendingReviewQueue;
 import com.estebanmm13.pytra_api.platformsync.PlatformLinkRemover;
+import com.estebanmm13.pytra_api.platformsync.SyncedTitleLinker;
 import com.estebanmm13.pytra_api.psnsync.client.PsnApiClient;
 import com.estebanmm13.pytra_api.psnsync.client.PsnPlayedGamesResult;
+import com.estebanmm13.pytra_api.psnsync.client.PsnPlayedTitle;
 import com.estebanmm13.pytra_api.psnsync.dto.PsnIgnoredTitleDto;
 import com.estebanmm13.pytra_api.psnsync.dto.PsnPendingGameDto;
 import com.estebanmm13.pytra_api.psnsync.dto.PsnSyncResultDto;
@@ -55,6 +57,7 @@ public class PsnSyncServiceImpl implements PsnSyncService {
     private final PsnIgnoredTitleRepository psnIgnoredTitleRepository;
     private final GameMapper gameMapper;
     private final PlatformTransactionManager transactionManager;
+    private final SyncedTitleLinker syncedTitleLinker;
 
     /**
      * Deliberately NOT transactional: the PSN HTTP calls run first, with no DB transaction open, and
@@ -176,6 +179,47 @@ public class PsnSyncServiceImpl implements PsnSyncService {
         PsnIgnoredTitle ignored = psnIgnoredTitleRepository.findByUserIdAndTitleId(userId, titleId)
                 .orElseThrow(() -> new ResourceNotFoundException("Ignored title not found"));
         psnIgnoredTitleRepository.delete(ignored);
+    }
+
+    /** Guarded: a sync running at the same time could recreate the placeholder or race on the moved links. */
+    @Override
+    public GameResponseDto linkPending(Long gameId, Long targetGameId, Long userId) {
+        return syncGuard.runExclusive(userId, () -> transactionTemplate().execute(status -> gameMapper.toResponseDto(
+                syncedTitleLinker.linkPending(userId, gameId, targetGameId, PsnPlatforms.ALL))));
+    }
+
+    /**
+     * The ignore list keeps no playtime, so the title's current one is read from PSN first (no transaction
+     * open during the call), then the link is created and the title leaves the ignore list.
+     */
+    @Override
+    public GameResponseDto linkIgnored(String titleId, Long targetGameId, Long userId) {
+        psnIgnoredTitleRepository.findByUserIdAndTitleId(userId, titleId)
+                .orElseThrow(() -> new ResourceNotFoundException("Ignored title not found"));
+        PsnLink psnLink = psnLinkRepository.findByUserId(userId)
+                .orElseThrow(PsnIntegrationException::notLinked);
+        if (!psnApiClient.isConfigured()) {
+            throw PsnIntegrationException.notConfigured();
+        }
+        PsnPlayedGamesResult library = psnApiClient.getPlayedGames(psnLink.getAccountId());
+        if (library.profilePrivate()) {
+            throw PsnIntegrationException.profilePrivate();
+        }
+        PsnPlayedTitle title = library.titles().stream()
+                .filter(t -> t.titleId().equals(titleId))
+                .findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException("Title not in the PSN library"));
+
+        return syncGuard.runExclusive(userId, () -> transactionTemplate().execute(status -> {
+            // Re-read under the guard: it may have been unignored meanwhile.
+            PsnIgnoredTitle ignored = psnIgnoredTitleRepository.findByUserIdAndTitleId(userId, titleId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Ignored title not found"));
+            Game target = syncedTitleLinker.linkTitle(userId, targetGameId, new SyncedTitleLinker.SyncedTitle(
+                    title.platform(), title.titleId(), title.playtimeMinutes(), title.lastPlayedAt(),
+                    title.conceptId()));
+            psnIgnoredTitleRepository.delete(ignored);
+            return gameMapper.toResponseDto(target);
+        }));
     }
 
     /** Guarded work must commit before the guard is released, hence a template, not @Transactional. */

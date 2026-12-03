@@ -14,6 +14,8 @@ import com.estebanmm13.pytra_api.games.repository.GameRepository;
 import com.estebanmm13.pytra_api.platformsync.PendingGameConfirmer;
 import com.estebanmm13.pytra_api.platformsync.PendingReviewQueue;
 import com.estebanmm13.pytra_api.platformsync.PlatformLinkRemover;
+import com.estebanmm13.pytra_api.platformsync.SyncedTitleLinker;
+import com.estebanmm13.pytra_api.steamsync.client.SteamOwnedGame;
 import com.estebanmm13.pytra_api.steamsync.client.SteamOwnedGamesResult;
 import com.estebanmm13.pytra_api.steamsync.client.SteamWebApiClient;
 import com.estebanmm13.pytra_api.steamsync.dto.SteamIgnoredAppDto;
@@ -56,6 +58,7 @@ public class SteamSyncServiceImpl implements SteamSyncService {
     private final SteamIgnoredAppRepository steamIgnoredAppRepository;
     private final GameMapper gameMapper;
     private final PlatformTransactionManager transactionManager;
+    private final SyncedTitleLinker syncedTitleLinker;
 
     /**
      * Deliberately NOT transactional: the Steam HTTP call runs first, with no DB transaction
@@ -156,6 +159,43 @@ public class SteamSyncServiceImpl implements SteamSyncService {
         SteamIgnoredApp ignored = steamIgnoredAppRepository.findByUserIdAndAppId(userId, appId)
                 .orElseThrow(() -> new ResourceNotFoundException("Ignored app not found"));
         steamIgnoredAppRepository.delete(ignored);
+    }
+
+    /** Guarded: a sync running at the same time could recreate the placeholder or race on the moved link. */
+    @Override
+    public GameResponseDto linkPending(Long gameId, Long targetGameId, Long userId) {
+        return steamSyncGuard.runExclusive(userId, () -> transactionTemplate().execute(status -> gameMapper.toResponseDto(
+                syncedTitleLinker.linkPending(userId, gameId, targetGameId, STEAM_PLATFORMS))));
+    }
+
+    /**
+     * The ignore list keeps no playtime, so the app's current one is read from Steam first (no transaction
+     * open during the call), then the link is created and the app leaves the ignore list.
+     */
+    @Override
+    public GameResponseDto linkIgnored(String appId, Long targetGameId, Long userId) {
+        steamIgnoredAppRepository.findByUserIdAndAppId(userId, appId)
+                .orElseThrow(() -> new ResourceNotFoundException("Ignored app not found"));
+        SteamLink steamLink = steamLinkRepository.findByUserId(userId)
+                .orElseThrow(SteamIntegrationException::notLinked);
+        if (!steamWebApiClient.isConfigured()) {
+            throw SteamIntegrationException.notConfigured();
+        }
+        SteamOwnedGamesResult library = steamWebApiClient.getOwnedGames(steamLink.getSteamId());
+        SteamOwnedGame app = library.games().stream()
+                .filter(game -> String.valueOf(game.appId()).equals(appId))
+                .findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException("App not in the Steam library"));
+
+        return steamSyncGuard.runExclusive(userId, () -> transactionTemplate().execute(status -> {
+            // Re-read under the guard: it may have been unignored meanwhile.
+            SteamIgnoredApp ignored = steamIgnoredAppRepository.findByUserIdAndAppId(userId, appId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Ignored app not found"));
+            Game target = syncedTitleLinker.linkTitle(userId, targetGameId, new SyncedTitleLinker.SyncedTitle(
+                    ExternalPlatform.STEAM, appId, app.playtimeForeverMinutes(), app.lastPlayedAt(), null));
+            steamIgnoredAppRepository.delete(ignored);
+            return gameMapper.toResponseDto(target);
+        }));
     }
 
     /** Guarded work must commit before the guard is released, hence a template, not @Transactional. */

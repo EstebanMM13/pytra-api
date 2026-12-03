@@ -11,6 +11,7 @@ import com.estebanmm13.pytra_api.psnsync.dto.PsnStatusDto;
 import com.estebanmm13.pytra_api.psnsync.dto.PsnSyncResultDto;
 import com.estebanmm13.pytra_api.psnsync.service.PsnLinkService;
 import com.estebanmm13.pytra_api.psnsync.service.PsnSyncService;
+import com.estebanmm13.pytra_api.platformsync.dto.LinkToGameRequestDto;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -98,6 +99,29 @@ public class PsnSyncController {
     @GetMapping("/ignored")
     public ResponseEntity<List<PsnIgnoredTitleDto>> getIgnored() {
         return ResponseEntity.ok(psnSyncService.getIgnored(currentUserResolver.getCurrentUserId()));
+    }
+
+    /**
+     * Links the pending game's PSN title to a library game the name match missed and deletes the placeholder.
+     * Only play after this moment is added to that game. 404 when either game is not found, 409 when the
+     * library game is already linked on that platform.
+     */
+    @PutMapping("/pending/{gameId}/link")
+    public ResponseEntity<GameResponseDto> linkPending(
+            @PathVariable Long gameId,
+            @Valid @RequestBody LinkToGameRequestDto request) {
+        return ResponseEntity.ok(psnSyncService.linkPending(gameId, request.gameId(), currentUserResolver.getCurrentUserId()));
+    }
+
+    /**
+     * Links an ignored PSN title to a library game and takes it off the ignore list. Its current playtime is read
+     * from the platform as the baseline, so only later play is added. 404 when it is no longer in the library.
+     */
+    @PutMapping("/ignored/{titleId}/link")
+    public ResponseEntity<GameResponseDto> linkIgnored(
+            @PathVariable String titleId,
+            @Valid @RequestBody LinkToGameRequestDto request) {
+        return ResponseEntity.ok(psnSyncService.linkIgnored(titleId, request.gameId(), currentUserResolver.getCurrentUserId()));
     }
 
     @DeleteMapping("/ignored/{titleId}")

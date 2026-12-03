@@ -15,4 +15,6 @@ public interface PsnSyncService {
     void ignorePending(Long gameId, Long userId);
     List<PsnIgnoredTitleDto> getIgnored(Long userId);
     void unignore(String titleId, Long userId);
+    GameResponseDto linkPending(Long gameId, Long targetGameId, Long userId);
+    GameResponseDto linkIgnored(String titleId, Long targetGameId, Long userId);
 }
