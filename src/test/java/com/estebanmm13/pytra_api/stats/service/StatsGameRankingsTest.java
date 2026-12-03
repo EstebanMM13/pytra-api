@@ -1,7 +1,7 @@
 package com.estebanmm13.pytra_api.stats.service;
 
 import com.estebanmm13.pytra_api.diary.repository.DiaryEntryGameRepository;
-import com.estebanmm13.pytra_api.diary.repository.GameDiaryDays;
+import com.estebanmm13.pytra_api.diary.repository.GamePlayedDay;
 import com.estebanmm13.pytra_api.experiences.model.Experience;
 import com.estebanmm13.pytra_api.experiences.model.ExperienceStatus;
 import com.estebanmm13.pytra_api.experiences.repository.ExperienceRepository;
@@ -53,7 +53,7 @@ class StatsGameRankingsTest {
     private final List<Experience> runs = new ArrayList<>();
     private final List<GameRunTotals> runTotals = new ArrayList<>();
     private final List<OnlinePlaytimeRow> onlineRows = new ArrayList<>();
-    private final List<GameDiaryDays> diaryDays = new ArrayList<>();
+    private final List<GamePlayedDay> diaryDays = new ArrayList<>();
     private final List<GameAddedRow> addedRows = new ArrayList<>();
 
     @BeforeEach
@@ -68,7 +68,7 @@ class StatsGameRankingsTest {
         when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(runs);
         when(experienceRepository.totalsGroupedByGameId(USER_ID)).thenReturn(runTotals);
         when(onlinePlaytimeRepository.findRowsByUserId(USER_ID)).thenReturn(onlineRows);
-        when(diaryEntryGameRepository.countPlayedDaysByGame(USER_ID)).thenReturn(diaryDays);
+        when(diaryEntryGameRepository.findPlayedDaysByUserId(USER_ID)).thenReturn(diaryDays);
         // The CONFIRMED games 1-4, single player unless a test says otherwise.
         for (long game = 1; game <= 4; game++) {
             addedRows.add(new GameAddedRow(game, GameCategory.SINGLEPLAYER, LocalDateTime.of(2026, 1, 1, 0, 0), false));
@@ -189,10 +189,10 @@ class StatsGameRankingsTest {
 
     @Test
     void mostDaysPlayedRanksGamesByDistinctDiaryDays() {
-        diaryDays.add(new GameDiaryDays(1L, 4L));
-        diaryDays.add(new GameDiaryDays(3L, 9L));
-        diaryDays.add(new GameDiaryDays(2L, 4L));
-        diaryDays.add(new GameDiaryDays(UNCONFIRMED, 30L));
+        playedDays(1L, 4);
+        playedDays(3L, 9);
+        playedDays(2L, 4);
+        playedDays(UNCONFIRMED, 30);
 
         GameRankingsDto rankings = service.getGameRankings(USER_ID, 50);
 
@@ -255,8 +255,8 @@ class StatsGameRankingsTest {
         run(4L, ExperienceStatus.COMPLETADO, 4);
         run(1L, ExperienceStatus.COMPLETADO, 5);
         run(1L, ExperienceStatus.COMPLETADO, 6);
-        diaryDays.add(new GameDiaryDays(4L, 9L));
-        diaryDays.add(new GameDiaryDays(1L, 2L));
+        playedDays(4L, 9);
+        playedDays(1L, 2);
         runTotals.add(new GameRunTotals(1L, 11.0, new BigDecimal("9"), 2L));
         runTotals.add(new GameRunTotals(4L, 7.0, new BigDecimal("9"), 2L));
         addedRows.replaceAll(row -> new GameAddedRow(row.gameId(), row.category(), row.createdAt(), true));
@@ -274,6 +274,31 @@ class StatsGameRankingsTest {
                 .containsExactly("Alpha", "Alpha", "Delta", "Delta");
     }
 
+    @Test
+    void aDlcsDiaryDaysCountForItsBaseGameOncePerDay() {
+        deltaIsADlcOfAlpha();
+        LocalDate first = LocalDate.of(2026, 1, 1);
+        diaryDays.add(new GamePlayedDay(1L, first));
+        diaryDays.add(new GamePlayedDay(1L, first.plusDays(1)));
+        // Same day as Alpha's second one: one day played, not two.
+        diaryDays.add(new GamePlayedDay(4L, first.plusDays(1)));
+        diaryDays.add(new GamePlayedDay(4L, first.plusDays(2)));
+        playedDays(3L, 2);
+
+        GameRankingsDto rankings = service.getGameRankings(USER_ID, 50);
+
+        assertThat(rankings.mostDaysPlayed())
+                .extracting(GameRankingsDto.DaysPlayedGame::gameName, GameRankingsDto.DaysPlayedGame::days)
+                .containsExactly(tuple("Alpha", 3L), tuple("Charlie", 2L));
+    }
+
+    /** {@code count} distinct diary days of {@code gameId}. */
+    private void playedDays(long gameId, long count) {
+        for (int day = 0; day < count; day++) {
+            diaryDays.add(new GamePlayedDay(gameId, LocalDate.of(2026, 1, 1).plusDays(day)));
+        }
+    }
+
     // ---------------------------------------------------------------- limit
 
     @Test
@@ -281,7 +306,7 @@ class StatsGameRankingsTest {
         for (long game = 1; game <= 4; game++) {
             run(game, ExperienceStatus.COMPLETADO, 10 + game);
             run(game, ExperienceStatus.COMPLETADO, 1);
-            diaryDays.add(new GameDiaryDays(game, game));
+            playedDays(game, game);
             runTotals.add(new GameRunTotals(game, 5.0, new BigDecimal("9"), 1L));
         }
 

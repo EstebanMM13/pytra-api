@@ -1,6 +1,7 @@
 package com.estebanmm13.pytra_api.stats.service;
 
 import com.estebanmm13.pytra_api.diary.repository.DiaryEntryGameRepository;
+import com.estebanmm13.pytra_api.diary.repository.GamePlayedDay;
 import com.estebanmm13.pytra_api.experiences.model.Experience;
 import com.estebanmm13.pytra_api.experiences.repository.ExperienceRepository;
 import com.estebanmm13.pytra_api.games.model.GameCategory;
@@ -13,6 +14,7 @@ import com.estebanmm13.pytra_api.stats.dto.TopRatedGameDto;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.*;
 
 import static com.estebanmm13.pytra_api.stats.service.InsightMath.clampLimit;
@@ -68,7 +70,7 @@ final class GameRankingInsights {
                 mostReplayed(baseGameRuns, names, cap),
                 longestRuns(runsByGame, names, cap),
                 shortGems(facts, names, cap),
-                mostDaysPlayed(userId, confirmed, names, cap),
+                mostDaysPlayed(userId, confirmed, parents, names, cap),
                 longestPending(userId, runsByGame, parents, names, cap));
     }
 
@@ -133,11 +135,19 @@ final class GameRankingInsights {
                 .toList();
     }
 
-    private List<GameRankingsDto.DaysPlayedGame> mostDaysPlayed(Long userId, Set<Long> confirmed,
+    /** Distinct diary days per game; a DLC's days count for its base game, a day both were played only once. */
+    private List<GameRankingsDto.DaysPlayedGame> mostDaysPlayed(Long userId, Set<Long> confirmed, GameParents parents,
                                                                 Map<Long, String> names, int cap) {
-        return diaryEntryGameRepository.countPlayedDaysByGame(userId).stream()
-                .filter(row -> confirmed.contains(row.gameId()))
-                .map(row -> new GameRankingsDto.DaysPlayedGame(row.gameId(), nameOf(row.gameId(), names), row.days()))
+        Map<Long, Set<LocalDate>> daysByGame = new HashMap<>();
+        for (GamePlayedDay row : diaryEntryGameRepository.findPlayedDaysByUserId(userId)) {
+            Long gameId = parents.rankingIdOf(row.gameId());
+            if (confirmed.contains(gameId)) {
+                daysByGame.computeIfAbsent(gameId, id -> new HashSet<>()).add(row.day());
+            }
+        }
+        return daysByGame.entrySet().stream()
+                .map(entry -> new GameRankingsDto.DaysPlayedGame(entry.getKey(), nameOf(entry.getKey(), names),
+                        (long) entry.getValue().size()))
                 .sorted(Comparator.comparingLong(GameRankingsDto.DaysPlayedGame::days).reversed()
                         .thenComparing(GameRankingsDto.DaysPlayedGame::gameName, String.CASE_INSENSITIVE_ORDER))
                 .limit(cap)
