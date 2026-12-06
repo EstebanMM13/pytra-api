@@ -103,6 +103,24 @@ class StatsRunHoursByPeriodTest {
         assertThat(y2026.getGoty().getGameId()).isEqualTo(10L);
     }
 
+    @Test
+    void aTriedRunCountsAsTriedInTheYearItEndedNotAsCompletedOrAbandoned() {
+        Experience tried = Experience.builder().id(2L).userId(USER_ID).gameId(10L).runLabel("Run 1")
+                .status(ExperienceStatus.PROBADO).hours(1.5)
+                .startDate(LocalDate.of(2026, 3, 2)).endDate(LocalDate.of(2026, 3, 2))
+                .platform(TestPlatforms.PS5).platinum(false).fullCompletion(false).replay(false).build();
+        givenRuns(tried);
+
+        YearSummaryDto y2026 = stats.getYearSummary(USER_ID, 2026);
+
+        assertThat(y2026.getTriedCount()).isEqualTo(1);
+        assertThat(y2026.getCompletedCount()).isZero();
+        assertThat(y2026.getAbandonedCount()).isZero();
+        assertThat(y2026.getTotalHours()).isEqualTo(1.5);
+        assertThat(y2026.getExperiences()).extracting(YearExperienceDto::getStatus, YearExperienceDto::getYearRole)
+                .containsExactly(tuple(ExperienceStatus.PROBADO, YearRunRole.TRIED));
+    }
+
     /** Silksong: credits in 2025, the 100% at the end of the postgame in 2026. */
     @Test
     void aPostgameYearListsTheRunAndCountsItsAchievementsThere() {

@@ -46,15 +46,17 @@ class StatsIntegrationTests extends AbstractIntegrationTest {
         createExperienceVia(auth, gameId, run("A", "COMPLETADO", 9, 10.0, null, null, null, ", \"replay\": true, \"platinum\": true"));
         createExperienceVia(auth, gameId, run("B", "ABANDONADO", 8, 1.0, null, null, null, ""));
         createExperienceVia(auth, gameId, run("C", "EN_CURSO", 6, 1.0, null, null, null, ""));
+        createExperienceVia(auth, gameId, run("D", "PROBADO", null, 1.0, null, null, null, ""));
 
         performAs(auth, get("/api/v1/stats/summary"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalExperiences").value(3))
+                .andExpect(jsonPath("$.totalExperiences").value(4))
                 .andExpect(jsonPath("$.averageRating").value(7.67))
                 .andExpect(jsonPath("$.replayCount").value(1))
                 .andExpect(jsonPath("$.totalPlatinums").value(1))
                 .andExpect(jsonPath("$.completedCount").value(1))
                 .andExpect(jsonPath("$.abandonedCount").value(1))
+                .andExpect(jsonPath("$.triedCount").value(1))
                 .andExpect(jsonPath("$.inProgressCount").value(1));
     }
 

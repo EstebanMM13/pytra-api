@@ -45,6 +45,7 @@ class StatsServiceImplSummaryTest {
         when(runs.getReplayCount()).thenReturn(2L);
         when(runs.getCompletedCount()).thenReturn(11L);
         when(runs.getAbandonedCount()).thenReturn(5L);
+        when(runs.getTriedCount()).thenReturn(3L);
         when(runs.getInProgressCount()).thenReturn(1L);
         when(runs.getRatingSum()).thenReturn(new BigDecimal("15.00"));
         when(runs.getRatedCount()).thenReturn(2L);
@@ -70,6 +71,7 @@ class StatsServiceImplSummaryTest {
         assertThat(summary.getReplayCount()).isEqualTo(2);
         assertThat(summary.getCompletedCount()).isEqualTo(11);
         assertThat(summary.getAbandonedCount()).isEqualTo(5);
+        assertThat(summary.getTriedCount()).isEqualTo(3);
         assertThat(summary.getInProgressCount()).isEqualTo(1);
         // (15 + 6) / 3 = 7
         assertThat(summary.getAverageRating()).isEqualByComparingTo("7");

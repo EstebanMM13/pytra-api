@@ -76,6 +76,7 @@ final class YearSummaryBuilder {
         double hoursWithoutMonth = runHours.withoutMonth(year);
         long completed = 0;
         long abandoned = 0;
+        long tried = 0;
         long platinums = 0;
         long fullCompletions = 0;
         List<YearExperienceDto> rows = new ArrayList<>();
@@ -83,6 +84,7 @@ final class YearSummaryBuilder {
         for (Experience experience : experiences) {
             if (experience.getStatus() == ExperienceStatus.COMPLETADO) completed++;
             if (experience.getStatus() == ExperienceStatus.ABANDONADO) abandoned++;
+            if (experience.getStatus() == ExperienceStatus.PROBADO) tried++;
         }
         for (Experience experience : allExperiences) {
             if (!Objects.equals(ExperiencePeriod.achievementYearOf(experience), year)) continue;
@@ -143,6 +145,7 @@ final class YearSummaryBuilder {
                 played.size(),
                 completed,
                 abandoned,
+                tried,
                 StatsMath.averageRating(experiences.stream().map(Experience::getRating).toList()),
                 platinums,
                 fullCompletions,
@@ -164,13 +167,14 @@ final class YearSummaryBuilder {
         );
     }
 
-    /** What a run was in {@code year}: its credits or abandonment, its postgame, or still being played. */
+    /** What a run was in {@code year}: its credits, abandonment or end of trial, its postgame, or still being played. */
     static YearRunRole roleIn(Experience run, int year) {
         Integer creditsYear = ExperiencePeriod.yearOf(run);
         if (Objects.equals(creditsYear, year)) {
             return switch (run.getStatus()) {
                 case COMPLETADO -> YearRunRole.COMPLETED;
                 case ABANDONADO -> YearRunRole.ABANDONED;
+                case PROBADO -> YearRunRole.TRIED;
                 default -> YearRunRole.PLAYING;
             };
         }

@@ -23,6 +23,8 @@ public interface ExperienceTotals {
 
     Number getAbandonedCount();
 
+    Number getTriedCount();
+
     Number getInProgressCount();
 
     BigDecimal getRatingSum();

@@ -353,6 +353,31 @@ class StatsInsightsServiceImplTest {
     }
 
     @Test
+    void triedRunsHaveTheirOwnCountAndStayOutOfTheFinishOutcomes() {
+        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of(
+                dated(1L, ExperienceStatus.COMPLETADO, "8", 20.0, 2024, "2024-01-01", "2024-01-11", false),
+                dated(2L, ExperienceStatus.PROBADO, null, 1.0, 2024, "2024-02-01", "2024-02-01", false),
+                dated(3L, ExperienceStatus.PROBADO, null, 0.5, 2024, null, null, true)));
+        stubGenres();
+
+        CompletionStatsDto completion = service.getCompletion(USER_ID, null);
+
+        assertThat(completion.triedCount()).isEqualTo(2);
+        assertThat(completion.completedCount()).isEqualTo(1);
+        assertThat(completion.abandonedCount()).isZero();
+        // A replay counts whatever its status.
+        assertThat(completion.replayCount()).isEqualTo(1);
+        // Only the completed run is timed and bucketed.
+        assertThat(completion.timeToFinish().sampleSize()).isEqualTo(1);
+        assertThat(completion.hoursBuckets()).extracting(CompletionStatsDto.HoursBucket::runCount)
+                .containsExactly(0L, 1L, 0L, 0L);
+        // Game 2 (RPG and Shooter) was only tried: no genre gets an abandonment from it.
+        assertThat(completion.abandonmentByGenre()).extracting(CompletionStatsDto.GenreAbandonment::genreName,
+                        CompletionStatsDto.GenreAbandonment::completedCount, CompletionStatsDto.GenreAbandonment::abandonedCount)
+                .containsExactly(tuple("RPG", 1L, 0L));
+    }
+
+    @Test
     void completionMeasuresTimeToFinishAbandonmentAndHoursBuckets() {
         Experience sameDay = dated(1L, ExperienceStatus.COMPLETADO, "9", 5.0, 2024, "2024-01-01", "2024-01-01", false);
         Experience twoMonths = dated(2L, ExperienceStatus.COMPLETADO, "7", 40.0, 2024, "2024-01-01", "2024-03-01", true);

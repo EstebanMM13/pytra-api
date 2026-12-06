@@ -116,6 +116,7 @@ public class StatsServiceImpl implements StatsService {
                 longOf(runs.getReplayCount()),
                 longOf(runs.getCompletedCount()),
                 longOf(runs.getAbandonedCount()),
+                longOf(runs.getTriedCount()),
                 longOf(runs.getInProgressCount())
         );
     }

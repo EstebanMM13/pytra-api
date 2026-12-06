@@ -10,6 +10,7 @@ import java.util.List;
  * @param year            the year filter, or null for all-time
  * @param completedCount  COMPLETADO runs in scope
  * @param abandonedCount  ABANDONADO runs in scope
+ * @param triedCount      PROBADO runs in scope: kept out of the abandonment rates and the time to finish
  * @param replayCount     runs in scope flagged as replay (any status)
  * @param abandonmentByGenre genres with at least one completed or abandoned run, highest rate first
  *                           (ties: bigger sample, then name); the counts let the UI hide tiny samples
@@ -20,6 +21,7 @@ public record CompletionStatsDto(
         Integer year,
         long completedCount,
         long abandonedCount,
+        long triedCount,
         long replayCount,
         TimeToFinish timeToFinish,
         List<GenreAbandonment> abandonmentByGenre,

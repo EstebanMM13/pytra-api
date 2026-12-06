@@ -12,7 +12,7 @@ import java.util.List;
  * <ul>
  *   <li>{@link #experiences} and {@link #experienceCount}: the runs played in the year (credits in it, or hours
  *       in it), each with its role and hours in the year.</li>
- *   <li>Completed, abandoned and the rating: the credits year (ExperiencePeriod.yearOf: explicit year, else
+ *   <li>Completed, abandoned, tried and the rating: the credits year (ExperiencePeriod.yearOf: explicit year, else
  *       endDate, else startDate).</li>
  *   <li>Platinums and 100%: the achievement year (postgame end, else credits).</li>
  *   <li>{@link #totalHours}, the months and {@link #hoursWithoutMonth}: the hours played in the year (RunHours:
@@ -28,6 +28,8 @@ public class YearSummaryDto {
     private long experienceCount;
     private long completedCount;
     private long abandonedCount;
+    /** PROBADO runs whose end (credits year) falls in the year. */
+    private long triedCount;
     /** Mean rating of the year's rated experiences, 2 decimals; null when none is rated. */
     private BigDecimal averageRating;
     private long platinumCount;

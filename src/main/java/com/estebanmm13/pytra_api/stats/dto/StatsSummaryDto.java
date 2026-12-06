@@ -22,6 +22,8 @@ public class StatsSummaryDto {
     private long replayCount;
     private long completedCount;
     private long abandonedCount;
+    /** PROBADO runs: tried and left, counted apart from completed and abandoned. */
+    private long triedCount;
     /** Runs being played: EN_CURSO, or COMPLETADO with the postgame still going (Experience#isBeingPlayed). */
     private long inProgressCount;
 }
