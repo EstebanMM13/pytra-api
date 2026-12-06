@@ -73,6 +73,7 @@ final class PlatformInsights {
             if (counted) {
                 acc.runCount++;
                 if (run.getStatus() == ExperienceStatus.COMPLETADO) acc.completedRunCount++;
+                if (run.getStatus() == ExperienceStatus.PROBADO) acc.triedRunCount++;
                 acc.ratings.add(run.getRating());
             }
         }
@@ -104,6 +105,7 @@ final class PlatformInsights {
                     acc.gameIds.size(),
                     acc.runCount,
                     acc.completedRunCount,
+                    acc.triedRunCount,
                     acc.ratings.stream().filter(Objects::nonNull).count(),
                     StatsMath.averageRating(acc.ratings)));
         }
@@ -216,6 +218,7 @@ final class PlatformInsights {
         final Set<Long> gameIds = new HashSet<>();
         long runCount;
         long completedRunCount;
+        long triedRunCount;
         final List<BigDecimal> ratings = new ArrayList<>();
     }
 }

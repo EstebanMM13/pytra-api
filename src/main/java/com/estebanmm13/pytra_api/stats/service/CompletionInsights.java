@@ -64,6 +64,7 @@ final class CompletionInsights {
         long completed = 0;
         long abandoned = 0;
         long tried = 0;
+        double triedHours = 0;
         long replays = 0;
         List<TimedRun> timed = new ArrayList<>();
         Map<Long, long[]> outcomesByGenre = new LinkedHashMap<>(); // [completed, abandoned]
@@ -94,7 +95,10 @@ final class CompletionInsights {
                 }
             }
             if (isAbandoned) abandoned++;
-            if (run.getStatus() == ExperienceStatus.PROBADO) tried++;
+            if (run.getStatus() == ExperienceStatus.PROBADO) {
+                tried++;
+                triedHours += hoursOf(run);
+            }
             if (isCompleted || isAbandoned) {
                 for (GameGenreRow genre : genresByGame.getOrDefault(run.getGameId(), List.of())) {
                     genreNames.put(genre.genreId(), genre.genreName());
@@ -124,7 +128,8 @@ final class CompletionInsights {
                     StatsMath.averageRating(ratings), gamesByHours.get(i).size()));
         }
 
-        return new CompletionStatsDto(year, completed, abandoned, tried, replays,
+        return new CompletionStatsDto(year, completed, abandoned, tried,
+                tried > 0 ? StatsMath.round2(triedHours / tried) : null, replays,
                 timeToFinish(userId, timed), abandonment, hoursBuckets);
     }
 

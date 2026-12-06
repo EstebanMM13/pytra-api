@@ -45,6 +45,8 @@ public record PlatformStatsDto(
             long gameCount,
             long runCount,
             long completedRunCount,
+            /** PROBADO runs counted on the platform (same scope as completedRunCount). */
+            long triedRunCount,
             long ratedRunCount,
             BigDecimal averageRating) {
     }

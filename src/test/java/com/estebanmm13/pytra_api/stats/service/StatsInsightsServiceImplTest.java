@@ -94,6 +94,23 @@ class StatsInsightsServiceImplTest {
     // ---------------------------------------------------------------- platforms
 
     @Test
+    void platformsCountTheirTriedRunsApartFromTheCompletedOnes() {
+        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of(
+                run(1L, TestPlatforms.PC, ExperienceStatus.COMPLETADO, "9", 10.0, 2024),
+                run(2L, TestPlatforms.PC, ExperienceStatus.PROBADO, null, 1.0, 2024),
+                run(3L, TestPlatforms.PC, ExperienceStatus.PROBADO, null, 0.5, 2023)));
+
+        PlatformStatsDto.PlatformStat pc = service.getPlatforms(USER_ID, null).platforms().getFirst();
+        PlatformStatsDto.PlatformStat pc2024 = service.getPlatforms(USER_ID, 2024).platforms().getFirst();
+
+        assertThat(pc.runCount()).isEqualTo(3);
+        assertThat(pc.completedRunCount()).isEqualTo(1);
+        assertThat(pc.triedRunCount()).isEqualTo(2);
+        // A year counts the runs whose credits (or end of the trial) fall in it.
+        assertThat(pc2024.triedRunCount()).isEqualTo(1);
+    }
+
+    @Test
     void platformsSplitOnlineHoursEvenlyAndKeepUnassignedApart() {
         when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of(
                 run(1L, TestPlatforms.PC, ExperienceStatus.COMPLETADO, "9", 10.0, 2024),
@@ -118,6 +135,7 @@ class StatsInsightsServiceImplTest {
         assertThat(pc.gameCount()).isEqualTo(2);
         assertThat(pc.runCount()).isEqualTo(2);
         assertThat(pc.completedRunCount()).isEqualTo(1);
+        assertThat(pc.triedRunCount()).isZero();
         assertThat(pc.ratedRunCount()).isEqualTo(2);
         assertThat(pc.averageRating()).isEqualByComparingTo("7.5");
         PlatformStatsDto.PlatformStat ps5 = allTime.platforms().get(2);
@@ -363,6 +381,8 @@ class StatsInsightsServiceImplTest {
         CompletionStatsDto completion = service.getCompletion(USER_ID, null);
 
         assertThat(completion.triedCount()).isEqualTo(2);
+        // (1.0 + 0.5) / 2: the hours given to a game before leaving it as tried.
+        assertThat(completion.triedAverageHours()).isEqualTo(0.75);
         assertThat(completion.completedCount()).isEqualTo(1);
         assertThat(completion.abandonedCount()).isZero();
         // A replay counts whatever its status.
@@ -399,6 +419,8 @@ class StatsInsightsServiceImplTest {
         assertThat(completion.year()).isNull();
         assertThat(completion.completedCount()).isEqualTo(5);
         assertThat(completion.abandonedCount()).isEqualTo(2);
+        assertThat(completion.triedCount()).isZero();
+        assertThat(completion.triedAverageHours()).isNull();
         assertThat(completion.replayCount()).isEqualTo(2);
 
         CompletionStatsDto.TimeToFinish time = completion.timeToFinish();
