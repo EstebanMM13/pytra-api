@@ -350,6 +350,28 @@ class StatsInsightsServiceImplTest {
                 new PlayFactsDto.OnlineYear(4L, 2024, List.of()));
     }
 
+    @Test
+    void playFactsCarryTheAchievementsAndPostgameOfEachRunAndOnlinePlaytime() {
+        Experience plain = run(1L, TestPlatforms.PS5, ExperienceStatus.COMPLETADO, null, 8.0, 2025);
+        Experience platinum = run(1L, TestPlatforms.PS5, ExperienceStatus.COMPLETADO, null, 14.0, 2026);
+        platinum.setPlatinum(true);
+        platinum.setFullCompletion(true);
+        platinum.setPostgame(true);
+        Experience playing = run(2L, TestPlatforms.PC, ExperienceStatus.EN_CURSO, null, 1.0, 2026);
+        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of(plain, platinum, playing));
+        OnlinePlaytime online = online(3L, 10.0, TestPlatforms.PS5);
+        online.setPlatinum(true);
+        when(onlinePlaytimeRepository.findAllByUserId(USER_ID)).thenReturn(List.of(online));
+
+        PlayFactsDto facts = service.getPlayFacts(USER_ID);
+
+        assertThat(facts.runs()).extracting(PlayFactsDto.RunFact::platinum).containsExactly(false, true, false);
+        assertThat(facts.runs()).extracting(PlayFactsDto.RunFact::fullCompletion).containsExactly(false, true, false);
+        assertThat(facts.runs()).extracting(PlayFactsDto.RunFact::postgame).containsExactly(false, true, false);
+        assertThat(facts.onlineGames()).containsExactly(
+                new PlayFactsDto.OnlineGame(3L, List.of(TestPlatforms.PS5.getId()), true, false));
+    }
+
     // ---------------------------------------------------------------- completion habits
 
     private Experience dated(Long gameId, ExperienceStatus status, String rating, double hours, Integer year,

@@ -5,6 +5,7 @@ import com.estebanmm13.pytra_api.diary.repository.DiaryDayTotals;
 import com.estebanmm13.pytra_api.diary.repository.DiaryEntryGameRepository;
 import com.estebanmm13.pytra_api.diary.repository.OnlineDiaryYearGameHours;
 import com.estebanmm13.pytra_api.experiences.model.Experience;
+import com.estebanmm13.pytra_api.experiences.model.ExperienceStatus;
 import com.estebanmm13.pytra_api.experiences.model.ExperiencePeriod;
 import com.estebanmm13.pytra_api.experiences.model.OnlinePlaytime;
 import com.estebanmm13.pytra_api.experiences.repository.ExperienceRepository;
@@ -166,15 +167,20 @@ public class StatsInsightsServiceImpl implements StatsInsightsService {
             runs.add(new PlayFactsDto.RunFact(run.getId(), run.getGameId(),
                     run.getPlatform() != null ? run.getPlatform().getId() : null,
                     ExperiencePeriod.yearOf(run), run.getStatus(), StatsMath.round2(hoursOf(run)), CompletionInsights.daysToFinish(run),
-                    hoursByYear));
+                    hoursByYear, Boolean.TRUE.equals(run.getPlatinum()), Boolean.TRUE.equals(run.getFullCompletion()),
+                    run.getStatus() == ExperienceStatus.COMPLETADO && run.isBeingPlayed()));
         }
         runs.sort(Comparator.comparing(PlayFactsDto.RunFact::experienceId, Comparator.nullsLast(Comparator.naturalOrder())));
 
         Map<Long, List<Long>> onlinePlatformIds = new HashMap<>();
+        List<PlayFactsDto.OnlineGame> onlineGames = new ArrayList<>();
         for (OnlinePlaytime playtime : onlinePlaytimeRepository.findAllByUserId(userId)) {
             List<Platform> platforms = new ArrayList<>(playtime.getPlatforms());
             platforms.sort(PlatformMapper.CATALOG_ORDER);
-            onlinePlatformIds.put(playtime.getGameId(), platforms.stream().map(Platform::getId).toList());
+            List<Long> platformIds = platforms.stream().map(Platform::getId).toList();
+            onlinePlatformIds.put(playtime.getGameId(), platformIds);
+            onlineGames.add(new PlayFactsDto.OnlineGame(playtime.getGameId(), platformIds,
+                    Boolean.TRUE.equals(playtime.getPlatinum()), Boolean.TRUE.equals(playtime.getFullCompletion())));
         }
         // Same rows as the per-year platform hours: a game "was played online" in a year with counted hours.
         List<PlayFactsDto.OnlineYear> onlineYears = new ArrayList<>();
@@ -185,7 +191,8 @@ public class StatsInsightsServiceImpl implements StatsInsightsService {
             }
         }
         onlineYears.sort(Comparator.comparing(PlayFactsDto.OnlineYear::gameId).thenComparingInt(PlayFactsDto.OnlineYear::year));
-        return new PlayFactsDto(runs, onlineYears);
+        onlineGames.sort(Comparator.comparing(PlayFactsDto.OnlineGame::gameId));
+        return new PlayFactsDto(runs, onlineYears, onlineGames);
     }
 
     @Override

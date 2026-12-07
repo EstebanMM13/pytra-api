@@ -311,7 +311,7 @@ Every export is complete (the plugin detects deletions by comparing id sets). Fi
 | GET | `/completion?year=` | Completion habits of the runs (all-time when `year` is omitted) |
 | GET | `/ratings?year=` | Rating profile of the runs (all-time when `year` is omitted) |
 | GET | `/game-rankings?limit=50` | All-time rankings of the confirmed games (replays, longest runs, short gems, diary days, pending), up to `limit` (1–50) each |
-| GET | `/play-facts` | Compact per-run facts (year, platform, status, hours, days to finish) and online play years, for the library filters |
+| GET | `/play-facts` | Compact per-run facts (year, platform, status, hours, days to finish, platinum, 100%, postgame), online play years and online playtimes, for the library filters |
 
 Averages are over rated experiences only, computed exactly (`BigDecimal`) and rounded to 2 decimals half up (`[9.25, 8.5]` → `8.88`), `null` when nothing is rated. Highlight thresholds are inclusive and applied to the rounded average (surprise `>= 8.5`, disappointment `<= 6`). Year endpoints accept 1970 to next year (`400 INVALID_YEAR` otherwise).
 
