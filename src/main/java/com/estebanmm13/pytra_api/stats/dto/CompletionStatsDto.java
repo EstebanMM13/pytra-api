@@ -36,7 +36,7 @@ public record CompletionStatsDto(
      *
      * @param averageDays 1 decimal; null when {@code sampleSize} is 0
      * @param medianDays  1 decimal (mean of the two middle runs for even samples); null when empty
-     * @param fastest     fewest days (ties: lowest experience id); null when empty
+     * @param fastest     fewest days (ties: fewest hours, unknown hours last, then lowest experience id); null when empty
      * @param slowest     most days (ties: lowest experience id); null when empty
      * @param buckets     always the six buckets 0-7, 8-30, 31-90, 91-180, 181-365, 366+
      */
@@ -49,7 +49,8 @@ public record CompletionStatsDto(
             List<DaysBucket> buckets) {
     }
 
-    public record RunDuration(Long experienceId, Long gameId, String gameName, String runLabel, long days) {
+    /** {@code hours}: the hours of the run, 0 when unknown. */
+    public record RunDuration(Long experienceId, Long gameId, String gameName, String runLabel, long days, double hours) {
     }
 
     /**

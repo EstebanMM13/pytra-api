@@ -420,6 +420,22 @@ class StatsInsightsServiceImplTest {
     }
 
     @Test
+    void theFastestOfTheRunsFinishedInTheSameDaysIsTheOneWithTheFewestKnownHours() {
+        Experience longer = dated(1L, ExperienceStatus.COMPLETADO, null, 8.0, 2024, "2024-01-01", "2024-01-01", false);
+        Experience unknown = dated(2L, ExperienceStatus.COMPLETADO, null, 0.0, 2024, "2024-01-02", "2024-01-02", false);
+        Experience shorter = dated(1L, ExperienceStatus.COMPLETADO, null, 0.75, 2024, "2024-01-03", "2024-01-03", false);
+        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of(longer, unknown, shorter));
+        stubGenres();
+
+        CompletionStatsDto.TimeToFinish time = service.getCompletion(USER_ID, null).timeToFinish();
+
+        assertThat(time.fastest().experienceId()).isEqualTo(shorter.getId());
+        assertThat(time.fastest().hours()).isEqualTo(0.75);
+        // The slowest still breaks ties by the lowest id.
+        assertThat(time.slowest().experienceId()).isEqualTo(longer.getId());
+    }
+
+    @Test
     void completionMeasuresTimeToFinishAbandonmentAndHoursBuckets() {
         Experience sameDay = dated(1L, ExperienceStatus.COMPLETADO, "9", 5.0, 2024, "2024-01-01", "2024-01-01", false);
         Experience twoMonths = dated(2L, ExperienceStatus.COMPLETADO, "7", 40.0, 2024, "2024-01-01", "2024-03-01", true);

@@ -147,7 +147,11 @@ final class CompletionInsights {
         // Fewest days first; on equal days the lowest id first, so both ends break ties by lowest id.
         List<TimedRun> sorted = new ArrayList<>(timed);
         sorted.sort(Comparator.comparingLong(TimedRun::days).thenComparing(t -> t.run().getId()));
-        TimedRun fastest = sorted.getFirst();
+        // Same days: the fewest hours, runs without hours last.
+        TimedRun fastest = sorted.stream()
+                .min(Comparator.comparingLong(TimedRun::days)
+                        .thenComparingDouble(t -> hoursOf(t.run()) > 0 ? hoursOf(t.run()) : Double.MAX_VALUE))
+                .orElseThrow();
         long maxDays = sorted.getLast().days();
         TimedRun slowest = sorted.stream().filter(t -> t.days() == maxDays).findFirst().orElseThrow();
 
@@ -168,7 +172,7 @@ final class CompletionInsights {
     private static CompletionStatsDto.RunDuration toDuration(TimedRun timed, Map<Long, String> names) {
         Experience run = timed.run();
         return new CompletionStatsDto.RunDuration(run.getId(), run.getGameId(),
-                names.getOrDefault(run.getGameId(), "Unknown"), run.getRunLabel(), timed.days());
+                names.getOrDefault(run.getGameId(), "Unknown"), run.getRunLabel(), timed.days(), StatsMath.round2(hoursOf(run)));
     }
 
     /**
