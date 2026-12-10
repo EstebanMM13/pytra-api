@@ -83,10 +83,9 @@ final class PlatformInsights {
                         onlineSplitByGame, byPlatform);
             }
         } else {
-            for (OnlineDiaryYearGameHours row : onlineDiary) {
-                if (year.equals(row.year())) {
-                    unassigned += splitOnline(row.gameId(), doubleOf(row.hours()), onlineSplitByGame, byPlatform);
-                }
+            for (Map.Entry<Long, OnlineYearPlay> game
+                    : OnlineYearPlay.byYearAndGame(onlineDiary).getOrDefault(year, Map.of()).entrySet()) {
+                unassigned += splitOnlineYear(game.getKey(), game.getValue(), onlineSplitByGame, byPlatform);
             }
         }
 
@@ -130,14 +129,13 @@ final class PlatformInsights {
                         .runHours += played.getValue();
             }
         }
-        for (OnlineDiaryYearGameHours row : onlineDiary) {
-            if (row.year() == null) {
-                continue;
-            }
-            double unassigned = splitOnline(row.gameId(), doubleOf(row.hours()), onlineSplitByGame,
-                    byYear.computeIfAbsent(row.year(), y -> new HashMap<>()));
-            if (unassigned > 0) {
-                unassignedByYear.merge(row.year(), unassigned, Double::sum);
+        for (Map.Entry<Integer, Map<Long, OnlineYearPlay>> played : OnlineYearPlay.byYearAndGame(onlineDiary).entrySet()) {
+            Map<Long, PlatformAccumulator> yearPlatforms = byYear.computeIfAbsent(played.getKey(), y -> new HashMap<>());
+            for (Map.Entry<Long, OnlineYearPlay> game : played.getValue().entrySet()) {
+                double unassigned = splitOnlineYear(game.getKey(), game.getValue(), onlineSplitByGame, yearPlatforms);
+                if (unassigned > 0) {
+                    unassignedByYear.merge(played.getKey(), unassigned, Double::sum);
+                }
             }
         }
 
@@ -184,6 +182,30 @@ final class PlatformInsights {
             acc.gameIds.add(gameId);
         }
         return hours * split.unassignedShare();
+    }
+
+    /**
+     * Splits a game's online hours of one year: across the platforms its diary lines name that year (in
+     * proportion to their hours, the lines naming none following them), or with {@link #splitOnline} when
+     * none is named. Returns the hours that have no platform to go to.
+     */
+    private static double splitOnlineYear(Long gameId, OnlineYearPlay play, Map<Long, OnlineSplit> onlineSplitByGame,
+                                          Map<Long, PlatformAccumulator> byPlatform) {
+        OnlineSplit split = onlineSplitByGame.get(gameId);
+        Map<Long, Double> named = split != null ? play.namedAmong(split.shares().keySet()) : Map.of();
+        double namedHours = named.values().stream().mapToDouble(Double::doubleValue).sum();
+        if (namedHours <= 0) {
+            return splitOnline(gameId, play.hours(), onlineSplitByGame, byPlatform);
+        }
+        for (Platform platform : split.platforms()) {
+            Double hours = named.get(platform.getId());
+            if (hours != null) {
+                PlatformAccumulator acc = byPlatform.computeIfAbsent(platform.getId(), id -> new PlatformAccumulator());
+                acc.onlineHours += play.hours() * hours / namedHours;
+                acc.gameIds.add(gameId);
+            }
+        }
+        return 0;
     }
 
     /**

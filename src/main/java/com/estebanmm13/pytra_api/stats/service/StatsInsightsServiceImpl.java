@@ -3,7 +3,6 @@ package com.estebanmm13.pytra_api.stats.service;
 import com.estebanmm13.pytra_api.config.AppTimeZone;
 import com.estebanmm13.pytra_api.diary.repository.DiaryDayTotals;
 import com.estebanmm13.pytra_api.diary.repository.DiaryEntryGameRepository;
-import com.estebanmm13.pytra_api.diary.repository.OnlineDiaryYearGameHours;
 import com.estebanmm13.pytra_api.experiences.model.Experience;
 import com.estebanmm13.pytra_api.experiences.model.ExperienceStatus;
 import com.estebanmm13.pytra_api.experiences.model.ExperiencePeriod;
@@ -184,12 +183,14 @@ public class StatsInsightsServiceImpl implements StatsInsightsService {
         }
         // Same rows as the per-year platform hours: a game "was played online" in a year with counted hours.
         List<PlayFactsDto.OnlineYear> onlineYears = new ArrayList<>();
-        for (OnlineDiaryYearGameHours row : diaryEntryGameRepository.sumCountedOnlineHoursByYearAndGame(userId)) {
-            if (row.year() != null && doubleOf(row.hours()) > 0) {
-                onlineYears.add(new PlayFactsDto.OnlineYear(row.gameId(), row.year(),
-                        onlinePlatformIds.getOrDefault(row.gameId(), List.of())));
-            }
-        }
+        // The platforms of a year are the ones its diary lines name, else every platform of the playtime.
+        OnlineYearPlay.byYearAndGame(diaryEntryGameRepository.sumCountedOnlineHoursByYearAndGame(userId))
+                .forEach((year, games) -> games.forEach((gameId, play) -> {
+                    List<Long> platformIds = onlinePlatformIds.getOrDefault(gameId, List.of());
+                    Map<Long, Double> named = play.namedAmong(platformIds);
+                    onlineYears.add(new PlayFactsDto.OnlineYear(gameId, year,
+                            named.isEmpty() ? platformIds : platformIds.stream().filter(named::containsKey).toList()));
+                }));
         onlineYears.sort(Comparator.comparing(PlayFactsDto.OnlineYear::gameId).thenComparingInt(PlayFactsDto.OnlineYear::year));
         onlineGames.sort(Comparator.comparing(PlayFactsDto.OnlineGame::gameId));
         return new PlayFactsDto(runs, onlineYears, onlineGames);

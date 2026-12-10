@@ -50,13 +50,13 @@ public interface DiaryEntryGameRepository extends JpaRepository<DiaryEntryGame, 
             """)
     List<RunDiaryDayHours> sumCountedRunHoursByDay(@Param("userId") Long userId);
 
-    /** Same lines as {@link #sumCountedOnlineHoursByYear}, per year and game. */
+    /** Same lines as {@link #sumCountedOnlineHoursByYear}, per year, game and the platform the lines name. */
     @Query("""
             SELECT new com.estebanmm13.pytra_api.diary.repository.OnlineDiaryYearGameHours(
-                       extract(year from e.entryDate), g.gameId, SUM(g.hours))
+                       extract(year from e.entryDate), g.gameId, g.platformId, SUM(g.hours))
             FROM DiaryEntryGame g JOIN g.entry e
             WHERE e.userId = :userId AND (g.countsHours = true OR g.autoSynced = true) AND g.experienceId IS NULL
-            GROUP BY extract(year from e.entryDate), g.gameId
+            GROUP BY extract(year from e.entryDate), g.gameId, g.platformId
             """)
     List<OnlineDiaryYearGameHours> sumCountedOnlineHoursByYearAndGame(@Param("userId") Long userId);
 

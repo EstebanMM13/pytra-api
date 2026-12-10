@@ -160,6 +160,37 @@ class StatsInsightsServiceImplTest {
     }
 
     @Test
+    void aYearsOnlineHoursGoToThePlatformsTheDiaryLinesNameNotToEveryOnlinePlatform() {
+        // An online playtime listing three platforms, played in 2024 only on PS5: the lines that name it,
+        // and the lines that name none, follow the platforms named that year.
+        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of());
+        when(onlinePlaytimeRepository.findAllByUserId(USER_ID)).thenReturn(List.of(
+                online(3L, 30.0, TestPlatforms.PC, TestPlatforms.PS5, TestPlatforms.SWITCH)));
+        when(diaryEntryGameRepository.sumCountedOnlineHoursByYearAndGame(USER_ID)).thenReturn(List.of(
+                new OnlineDiaryYearGameHours(2024, 3L, TestPlatforms.PS5.getId(), new BigDecimal("8")),
+                new OnlineDiaryYearGameHours(2024, 3L, null, new BigDecimal("2")),
+                // A year whose lines name no platform keeps the playtime's split.
+                new OnlineDiaryYearGameHours(2023, 3L, null, new BigDecimal("3"))));
+
+        PlatformStatsDto year2024 = service.getPlatforms(USER_ID, 2024);
+        assertThat(year2024.platforms()).extracting(PlatformStatsDto.PlatformStat::name, PlatformStatsDto.PlatformStat::hours)
+                .containsExactly(tuple("PS5", 10.0));
+        assertThat(year2024.unassignedOnlineHours()).isZero();
+
+        PlatformStatsDto allTime = service.getPlatforms(USER_ID, null);
+        assertThat(allTime.byYear()).extracting(PlatformStatsDto.YearPlatforms::year).containsExactly(2023, 2024);
+        assertThat(allTime.byYear().get(1).platforms())
+                .extracting(PlatformStatsDto.PlatformHours::name, PlatformStatsDto.PlatformHours::hours)
+                .containsExactly(tuple("PS5", 10.0));
+        assertThat(allTime.byYear().get(0).platforms()).extracting(PlatformStatsDto.PlatformHours::hours)
+                .containsExactly(1.0, 1.0, 1.0);
+
+        assertThat(service.getPlayFacts(USER_ID).onlineYears()).containsExactly(
+                new PlayFactsDto.OnlineYear(3L, 2023, List.of(TestPlatforms.PC.getId(), TestPlatforms.PS5.getId(), TestPlatforms.SWITCH.getId())),
+                new PlayFactsDto.OnlineYear(3L, 2024, List.of(TestPlatforms.PS5.getId())));
+    }
+
+    @Test
     void platformsUseTheUsersOnlineBreakdownAndLeaveTheRestUnassigned() {
         OnlinePlaytime gta = online(3L, 20.0, TestPlatforms.PC, TestPlatforms.PS5, TestPlatforms.SWITCH);
         gta.getPlatformHours().putAll(Map.of(TestPlatforms.PC.getId(), 4.0, TestPlatforms.PS5.getId(), 12.0));
