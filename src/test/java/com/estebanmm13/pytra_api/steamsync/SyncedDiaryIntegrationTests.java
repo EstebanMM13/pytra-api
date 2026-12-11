@@ -301,7 +301,46 @@ class SyncedDiaryIntegrationTests extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.onlineHours").value(0.0));
     }
 
+    @Test
+    void movingASyncedBaseGameLineToItsDlcMovesItsHoursToTheDlcRun() throws Exception {
+        Long baseId = createGame("Elden Ring", "SINGLEPLAYER");
+        library(new SteamOwnedGame(1245620, "Elden Ring", 300));
+        sync(); // Linked by name: its 5h are only the baseline.
+        Long dlcId = createGameVia(aliceAuth, "Shadow of the Erdtree", ", \"parentGameId\": " + baseId);
+        Long dlcRun = createExperienceVia(aliceAuth, dlcId, run("Run 1", "EN_CURSO", null, 1.0, null, null, null, ""));
+        library(new SteamOwnedGame(1245620, "Elden Ring", 420));
+        sync(); // 2h today: Steam only knows the base game, so they go to its run.
+        Experience baseRun = experienceRepository.findAllByGameIdAndUserId(baseId, alice.getId()).getFirst();
+        double baseHours = baseRun.getHours();
+
+        // The user played the DLC: the line moves there, the base game's run gives its 2h to the DLC's run.
+        performAs(aliceAuth, put("/api/v1/diary/{date}", today),
+                "{\"games\": [{\"gameId\": " + dlcId + ", \"hours\": 2, \"note\": null}]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.games.length()").value(1))
+                .andExpect(jsonPath("$.games[0].gameId").value(dlcId))
+                .andExpect(jsonPath("$.games[0].experienceId").value(dlcRun))
+                .andExpect(jsonPath("$.games[0].countsHours").value(true))
+                .andExpect(jsonPath("$.games[0].autoSynced").value(false));
+        assertThat(runHours(baseRun.getId())).isEqualTo(baseHours - 2);
+        assertThat(runHours(dlcRun)).isEqualTo(3.0);
+
+        // A later sync the same day dates only its new minutes, on the base game again.
+        library(new SteamOwnedGame(1245620, "Elden Ring", 450));
+        sync();
+        performAs(aliceAuth, get("/api/v1/diary/{date}", today))
+                .andExpect(jsonPath("$.games.length()").value(2))
+                .andExpect(jsonPath("$.games[?(@.gameId == " + baseId + ")].hours").value(0.5))
+                .andExpect(jsonPath("$.games[?(@.gameId == " + baseId + ")].autoSynced").value(true));
+        assertThat(runHours(baseRun.getId())).isEqualTo(baseHours - 1.5);
+        assertThat(runHours(dlcRun)).isEqualTo(3.0);
+    }
+
     // ---- Helpers -------------------------------------------------------------------------
+
+    private double runHours(Long runId) {
+        return experienceRepository.findById(runId).orElseThrow().getHours();
+    }
 
     private double onlineHours(Long gameId) {
         return onlinePlaytimeRepository.findByGameIdAndUserId(gameId, alice.getId())
