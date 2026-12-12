@@ -287,6 +287,57 @@ class YearHighlightsCalculatorTest {
         assertThat(genres.get(1).getGameCount()).isEqualTo(1);
     }
 
+    @Test
+    void ratedRunsAbandonedInTheYearCanBeDisappointmentsButNeverTopRated() {
+        game(1, "Dropped, year field only");
+        game(2, "Dropped, end date only");
+        game(3, "Dropped, start date only");
+        game(4, "Dropped last year");
+        game(5, "Dropped undated");
+        game(6, "Finished");
+        game(7, "Dropped but liked");
+        run(1, ABANDONADO, 4, 12.0, null, YEAR);
+        run(2, ABANDONADO, 3, 5.0, IN_YEAR, null);
+        startedRun(3, ABANDONADO, 5, 2.0, IN_YEAR);
+        run(4, ABANDONADO, 2, 5.0, PREVIOUS_YEAR, null);
+        run(5, ABANDONADO, 1, 5.0, null, null);
+        run(6, COMPLETADO, 8, 20.0, IN_YEAR, YEAR);
+        run(7, ABANDONADO, 9, 8.0, null, YEAR);
+
+        YearHighlights highlights = compute();
+
+        assertThat(highlights.disappointments()).extracting(RatedGameBriefDto::getGameName)
+                .containsExactly("Dropped, end date only", "Dropped, year field only", "Dropped, start date only");
+        assertThat(highlights.topRated()).extracting(RatedGameDto::getGameName).containsExactly("Finished");
+        assertThat(highlights.goty().getGameName()).isEqualTo("Finished");
+        assertThat(highlights.surprises()).isEmpty();
+    }
+
+    @Test
+    void theYearFieldOfAnAbandonedRunWinsOverItsEndDate() {
+        game(1, "Typed this year");
+        game(2, "Typed last year");
+        run(1, ABANDONADO, 4, 3.0, PREVIOUS_YEAR, YEAR);
+        run(2, ABANDONADO, 4, 3.0, IN_YEAR, YEAR - 1);
+
+        assertThat(compute().disappointments()).extracting(RatedGameBriefDto::getGameName)
+                .containsExactly("Typed this year");
+    }
+
+    @Test
+    void anAbandonedRunAveragesWithTheGamesCompletedRunsForDisappointments() {
+        game(1, "Replayed then dropped");
+        run(1, COMPLETADO, 7, 20.0, IN_YEAR, YEAR);
+        run(1, ABANDONADO, 3, 4.0, IN_YEAR, YEAR);
+
+        YearHighlights highlights = compute();
+
+        assertThat(highlights.disappointments()).extracting(RatedGameBriefDto::getAvgRating)
+                .extracting(BigDecimal::toPlainString).containsExactly("5");
+        assertThat(highlights.topRated()).extracting(RatedGameDto::getAvgRating)
+                .extracting(BigDecimal::toPlainString).containsExactly("7");
+    }
+
     private YearHighlights compute() {
         return YearHighlightsCalculator.compute(YEAR, experiences, games);
     }
@@ -301,6 +352,11 @@ class YearHighlightsCalculatorTest {
 
     private void run(long gameId, ExperienceStatus status, Integer rating, Double hours, LocalDate endDate, Integer year) {
         decimalRun(gameId, status, rating != null ? rating.toString() : null, hours, endDate, year);
+    }
+
+    private void startedRun(long gameId, ExperienceStatus status, Integer rating, Double hours, LocalDate startDate) {
+        run(gameId, status, rating, hours, null, null);
+        experiences.getLast().setStartDate(startDate);
     }
 
     private void decimalRun(long gameId, ExperienceStatus status, String rating, Double hours, LocalDate endDate, Integer year) {

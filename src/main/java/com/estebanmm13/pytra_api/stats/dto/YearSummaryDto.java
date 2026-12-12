@@ -48,6 +48,7 @@ public class YearSummaryDto {
     private List<YearSagaStatDto> topSagas;
     private List<YearGenreStatDto> topGenres;
     private List<RatedGameBriefDto> surprises;
+    /** Average <= 6 over the rated runs completed (end date) or abandoned (run year) in the year, worst first. */
     private List<RatedGameBriefDto> disappointments;
     /** Never null: texts are null when the user has not written a note for the year. */
     private YearNoteDto note;

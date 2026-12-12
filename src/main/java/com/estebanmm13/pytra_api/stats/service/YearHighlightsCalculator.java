@@ -1,6 +1,7 @@
 package com.estebanmm13.pytra_api.stats.service;
 
 import com.estebanmm13.pytra_api.experiences.model.Experience;
+import com.estebanmm13.pytra_api.experiences.model.ExperiencePeriod;
 import com.estebanmm13.pytra_api.experiences.model.ExperienceStatus;
 import com.estebanmm13.pytra_api.games.model.Game;
 import com.estebanmm13.pytra_api.games.model.Genre;
@@ -31,6 +32,10 @@ import java.util.function.Function;
  * <ul>
  *   <li><b>Completed in year</b>: status COMPLETADO and {@code endDate} in the year. Feeds goty,
  *       topRated, topSagas, topGenres, surprises and disappointments.</li>
+ *   <li><b>Abandoned in year</b>: status ABANDONADO and its {@link ExperiencePeriod#yearOf year} (the year
+ *       field, else the end date, else the start date: no end date needed) is the year. Feeds disappointments
+ *       only, averaged with the game's completed-in-year runs: dropping a game says something about it,
+ *       but a run never finished is never a goty, top rated or surprise.</li>
  *   <li><b>Played in year</b>: the run's hours played in the year ({@code RunHours}: diary days, the rest
  *       spread from start to credits or postgame end), any status. Feeds mostPlayed only. The 3-argument
  *       {@code compute} keeps the old rule (the {@code year} field equals the year, all the run's hours).</li>
@@ -84,6 +89,11 @@ public final class YearHighlightsCalculator {
                 && experience.getEndDate().getYear() == year;
     }
 
+    public static boolean isAbandonedIn(Experience experience, int year) {
+        return experience.getStatus() == ExperienceStatus.ABANDONADO
+                && Integer.valueOf(year).equals(ExperiencePeriod.yearOf(experience));
+    }
+
     public static boolean isPlayedIn(Experience experience, int year) {
         return experience.getYear() != null
                 && experience.getYear() == year
@@ -106,12 +116,14 @@ public final class YearHighlightsCalculator {
                                          java.util.function.ToDoubleFunction<Experience> hoursInYear) {
         GameParents parents = GameParents.ofGames(gamesById.values());
         List<Experience> completed = new ArrayList<>();
+        List<Experience> abandoned = new ArrayList<>();
         Map<Long, Double> playedHours = new HashMap<>();
         for (Experience experience : experiences) {
             if (!gamesById.containsKey(experience.getGameId())) {
                 continue;
             }
             if (isCompletedIn(experience, year)) completed.add(experience);
+            if (isAbandonedIn(experience, year)) abandoned.add(experience);
             double hours = hoursInYear.applyAsDouble(experience);
             if (hours > 0) playedHours.merge(parents.rankingIdOf(experience.getGameId()), hours, Double::sum);
         }
@@ -127,7 +139,11 @@ public final class YearHighlightsCalculator {
                 .map(YearHighlightsCalculator::brief)
                 .toList();
 
-        List<RatedGameBriefDto> disappointments = ranked.stream()
+        List<Experience> finishedOrDropped = new ArrayList<>(completed);
+        finishedOrDropped.addAll(abandoned);
+        List<RatedGameBriefDto> disappointments = rankByRating(
+                finishedOrDropped.stream().filter(run -> !parents.isDlc(run.getGameId())).toList(), gamesById)
+                .stream()
                 .filter(game -> game.getAvgRating().compareTo(DISAPPOINTMENT_MAX_RATING) <= 0)
                 .sorted(WORST_FIRST)
                 .limit(DISAPPOINTMENT_LIMIT)
@@ -144,7 +160,7 @@ public final class YearHighlightsCalculator {
                 disappointments);
     }
 
-    /** Games with at least one rated "completed in year" run, best average first. */
+    /** Games with at least one rated run among {@code runs}, best average first. */
     private static List<RatedGameDto> rankByRating(List<Experience> completed, Map<Long, Game> gamesById) {
         Map<Long, List<Experience>> byGame = groupBy(completed, Experience::getGameId);
         List<RatedGameDto> ranked = new ArrayList<>();
