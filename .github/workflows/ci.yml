@@ -30,6 +30,14 @@ jobs:
           java-version: '21'
           cache: maven
 
+      # The wrapper downloads Maven from Maven Central on every run, and that fetch sometimes fails on the
+      # runners: keep the distribution cached so a build does not depend on it.
+      - name: Cache Maven wrapper distribution
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
+
       # Unit tests plus the Testcontainers integration tests (ubuntu-latest ships with Docker).
       # Every required setting comes from src/test/resources/application-test.yaml: no secrets needed.
       - name: Build and verify
