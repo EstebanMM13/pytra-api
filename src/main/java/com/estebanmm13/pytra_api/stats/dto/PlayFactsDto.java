@@ -2,6 +2,7 @@ package com.estebanmm13.pytra_api.stats.dto;
 
 import com.estebanmm13.pytra_api.experiences.model.ExperienceStatus;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 /**
@@ -23,10 +24,11 @@ public record PlayFactsDto(List<RunFact> runs, List<OnlineYear> onlineYears, Lis
      * @param hoursByYear the run's hours per year played (diary days, the rest spread from start to credits or
      *                   postgame end), oldest year first; empty when the run has no hours or no year
      * @param postgame   beaten (COMPLETADO) with its postgame still being played
+     * @param rating     the run's own rating; null when unrated
      */
     public record RunFact(Long experienceId, Long gameId, Long platformId, Integer year, ExperienceStatus status,
                           double hours, Long daysToFinish, List<YearHours> hoursByYear,
-                          boolean platinum, boolean fullCompletion, boolean postgame) {
+                          boolean platinum, boolean fullCompletion, boolean postgame, BigDecimal rating) {
     }
 
     /** Hours of a run played in one year, 2 decimals. */

@@ -180,7 +180,7 @@ public class StatsInsightsServiceImpl implements StatsInsightsService {
                     run.getPlatform() != null ? run.getPlatform().getId() : null,
                     ExperiencePeriod.yearOf(run), run.getStatus(), StatsMath.round2(hoursOf(run)), CompletionInsights.daysToFinish(run),
                     hoursByYear, Boolean.TRUE.equals(run.getPlatinum()), Boolean.TRUE.equals(run.getFullCompletion()),
-                    run.getStatus() == ExperienceStatus.COMPLETADO && run.isBeingPlayed()));
+                    run.getStatus() == ExperienceStatus.COMPLETADO && run.isBeingPlayed(), run.getRating()));
         }
         runs.sort(Comparator.comparing(PlayFactsDto.RunFact::experienceId, Comparator.nullsLast(Comparator.naturalOrder())));
 

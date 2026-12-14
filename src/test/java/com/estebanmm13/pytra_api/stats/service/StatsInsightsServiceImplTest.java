@@ -369,6 +369,9 @@ class StatsInsightsServiceImplTest {
         assertThat(first.platformId()).isEqualTo(TestPlatforms.PC.getId());
         assertThat(first.hours()).isEqualTo(12.5);
         assertThat(first.daysToFinish()).isEqualTo(15L);
+        // The run's own rating, so a filtered library card can show the rating of the runs it matched.
+        assertThat(first.rating()).isEqualByComparingTo("9");
+        assertThat(facts.runs().get(1).rating()).isNull();
         // Only completed runs are timed.
         assertThat(facts.runs().get(1).daysToFinish()).isNull();
         assertThat(facts.runs().get(1).year()).isEqualTo(2022);
