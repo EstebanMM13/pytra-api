@@ -22,7 +22,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
-/** Year highlights of a DLC: its hours count for its base game, and it is never a highlighted game of its own. */
+/** Year highlights of a DLC: it is a game of its own, so it can be the GOTY and keeps its own hours. */
 class YearHighlightsDlcTest {
 
     private static final int YEAR = 2024;
@@ -33,7 +33,7 @@ class YearHighlightsDlcTest {
     private final Saga saga = Saga.builder().id(9L).name("Outer").build();
 
     @Test
-    void theDlcHoursFoldIntoItsBaseGameAndOnlyTheBaseGameIsRanked() {
+    void aDlcIsRankedAsAGameOfItsOwn() {
         Game base = game(1L, "Outer Wilds", null);
         game(2L, "Echoes of the Eye", base);
         game(3L, "Celeste", null);
@@ -45,14 +45,14 @@ class YearHighlightsDlcTest {
 
         assertThat(highlights.mostPlayed())
                 .extracting(MostPlayedGameDto::getGameId, MostPlayedGameDto::getGameName, MostPlayedGameDto::getTotalHours)
-                .containsExactly(tuple(1L, "Outer Wilds", 18.0), tuple(3L, "Celeste", 12.0));
-        // Ratings stay their own: the DLC's 10 does not lift the base game, and the DLC is not ranked.
+                .containsExactly(tuple(3L, "Celeste", 12.0), tuple(1L, "Outer Wilds", 10.0),
+                        tuple(2L, "Echoes of the Eye", 8.0));
         assertThat(highlights.topRated()).extracting(RatedGameDto::getGameId, game -> game.getAvgRating().doubleValue())
-                .containsExactly(tuple(1L, 9.0), tuple(3L, 8.0));
-        assertThat(highlights.goty().getGameId()).isEqualTo(1L);
-        // The saga counts the base game once, though both runs (and their hours) are in it.
+                .containsExactly(tuple(2L, 10.0), tuple(1L, 9.0), tuple(3L, 8.0));
+        assertThat(highlights.goty().getGameId()).isEqualTo(2L);
+        // The saga counts the base game and its DLC as two games.
         assertThat(highlights.topSagas()).extracting(YearSagaStatDto::getGameCount, YearSagaStatDto::getExperienceCount)
-                .containsExactly(tuple(1L, 2L));
+                .containsExactly(tuple(2L, 2L));
     }
 
     private Game game(Long id, String name, Game parent) {

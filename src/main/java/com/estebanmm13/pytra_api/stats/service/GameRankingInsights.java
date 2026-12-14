@@ -51,11 +51,9 @@ final class GameRankingInsights {
      */
     GameRankingsDto rankings(Long userId, int limit, Integer year) {
         int cap = clampLimit(limit);
-        GameParents parents = sources.gameParents(userId);
         YearPlay play = year != null ? sources.yearPlay(userId, year) : null;
-        // Facts hold base games only (DLC hours folded in); DLC runs stay for the run-based lists.
-        List<GameFacts> allTimeFacts = sources.confirmedGameFacts(userId, parents);
-        List<GameFacts> facts = play != null ? sources.confirmedGameFacts(userId, parents, play) : allTimeFacts;
+        List<GameFacts> allTimeFacts = sources.confirmedGameFacts(userId);
+        List<GameFacts> facts = play != null ? sources.confirmedGameFacts(userId, play) : allTimeFacts;
         Set<Long> confirmed = new HashSet<>();
         allTimeFacts.forEach(game -> confirmed.add(game.gameId()));
         Map<Long, String> names = new HashMap<>();
@@ -64,26 +62,22 @@ final class GameRankingInsights {
         }
         Map<Long, List<Experience>> runsByGame = new LinkedHashMap<>();
         for (Experience run : experienceRepository.findAllByUserId(userId)) {
-            if (confirmed.contains(run.getGameId())
-                    || parents.isDlc(run.getGameId()) && confirmed.contains(parents.rankingIdOf(run.getGameId()))) {
+            if (confirmed.contains(run.getGameId())) {
                 runsByGame.computeIfAbsent(run.getGameId(), id -> new ArrayList<>()).add(run);
             }
         }
 
-        // Game lists skip DLCs (a DLC's runs are not replays of its base game); the longest runs list runs.
-        Map<Long, List<Experience>> baseGameRuns = new LinkedHashMap<>(runsByGame);
-        baseGameRuns.keySet().removeIf(parents::isDlc);
         if (play == null) {
             return new GameRankingsDto(
-                    mostReplayed(baseGameRuns, names, cap, InsightMath::hoursOf),
+                    mostReplayed(runsByGame, names, cap, InsightMath::hoursOf),
                     longestRuns(runsByGame, names, cap, InsightMath::hoursOf),
                     shortGems(facts, names, cap),
-                    mostDaysPlayed(userId, confirmed, parents, names, cap, null),
-                    longestPending(userId, runsByGame, parents, names, cap));
+                    mostDaysPlayed(userId, confirmed, names, cap, null),
+                    longestPending(userId, runsByGame, names, cap));
         }
         Set<Experience> played = Collections.newSetFromMap(new IdentityHashMap<>());
         played.addAll(play.runs());
-        Map<Long, List<Experience>> replayedInYear = new LinkedHashMap<>(baseGameRuns);
+        Map<Long, List<Experience>> replayedInYear = new LinkedHashMap<>(runsByGame);
         replayedInYear.values().removeIf(runs -> runs.stream().noneMatch(played::contains));
         Map<Long, List<Experience>> yearRuns = new LinkedHashMap<>();
         runsByGame.forEach((gameId, runs) -> {
@@ -94,8 +88,8 @@ final class GameRankingInsights {
                 mostReplayed(replayedInYear, names, cap, play::hoursOf),
                 longestRuns(yearRuns, names, cap, play::hoursOf),
                 shortGems(facts, names, cap),
-                mostDaysPlayed(userId, confirmed, parents, names, cap, year),
-                longestPending(userId, runsByGame, parents, names, cap));
+                mostDaysPlayed(userId, confirmed, names, cap, year),
+                longestPending(userId, runsByGame, names, cap));
     }
 
     /** Games with 2+ runs, most runs first; {@code hoursOf} gives a run's hours (all time or the year's). */
@@ -164,15 +158,14 @@ final class GameRankingInsights {
     }
 
     /**
-     * Distinct diary days per game (of {@code year} when given); a DLC's days count for its base game, a day both
-     * were played only once.
+     * Distinct diary days per game (of {@code year} when given).
      */
-    private List<GameRankingsDto.DaysPlayedGame> mostDaysPlayed(Long userId, Set<Long> confirmed, GameParents parents,
+    private List<GameRankingsDto.DaysPlayedGame> mostDaysPlayed(Long userId, Set<Long> confirmed,
                                                                 Map<Long, String> names, int cap, Integer year) {
         Map<Long, Set<LocalDate>> daysByGame = new HashMap<>();
         for (GamePlayedDay row : diaryEntryGameRepository.findPlayedDaysByUserId(userId)) {
             if (year != null && (row.day() == null || row.day().getYear() != year)) continue;
-            Long gameId = parents.rankingIdOf(row.gameId());
+            Long gameId = row.gameId();
             if (confirmed.contains(gameId)) {
                 daysByGame.computeIfAbsent(gameId, id -> new HashSet<>()).add(row.day());
             }
@@ -192,12 +185,9 @@ final class GameRankingInsights {
      * instead); all waiting since the game was added.
      */
     private List<GameRankingsDto.PendingGame> longestPending(Long userId, Map<Long, List<Experience>> runsByGame,
-                                                             GameParents parents, Map<Long, String> names, int cap) {
+                                                             Map<Long, String> names, int cap) {
         List<GameRankingsDto.PendingGame> pending = new ArrayList<>();
         for (GameAddedRow game : gameRepository.findAddedRowsByUserIdAndReviewStatus(userId, ReviewStatus.CONFIRMED)) {
-            if (parents.isDlc(game.gameId())) {
-                continue;
-            }
             List<Experience> runs = runsByGame.get(game.gameId());
             boolean unplayed = (runs == null || runs.isEmpty()) && game.category() == GameCategory.SINGLEPLAYER;
             if (Boolean.TRUE.equals(game.backlog()) || unplayed) {

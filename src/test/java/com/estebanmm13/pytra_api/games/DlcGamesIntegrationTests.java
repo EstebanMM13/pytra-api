@@ -13,7 +13,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** A DLC is a game with a base game (parentGameId): its own data, its hours folded into the base game's rankings. */
+/** A DLC is a game with a base game (parentGameId): its own data, and a game of its own in the stats. */
 class DlcGamesIntegrationTests extends AbstractIntegrationTest {
 
     private static final String GAME_JSON = """
@@ -105,7 +105,7 @@ class DlcGamesIntegrationTests extends AbstractIntegrationTest {
     }
 
     @Test
-    void mostPlayedFoldsTheDlcHoursIntoItsBaseGameAndTotalsStayTheSame() throws Exception {
+    void theStatsCountADlcAsAGameOfItsOwn() throws Exception {
         Long base = createGameVia(auth, "Outer Wilds", "");
         Long dlc = createGameVia(auth, "Echoes of the Eye", ", \"parentGameId\": " + base);
         Long other = createGameVia(auth, "Celeste", "");
@@ -115,18 +115,16 @@ class DlcGamesIntegrationTests extends AbstractIntegrationTest {
 
         performAs(auth, get("/api/v1/stats/most-played/singleplayer"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(2)))
-                .andExpect(jsonPath("$[*].gameName", contains("Outer Wilds", "Celeste")))
-                .andExpect(jsonPath("$[0].totalHours").value(16.0));
-        // Hours still count in the totals; the DLC is not counted as a game of its own.
+                .andExpect(jsonPath("$[*].gameName", contains("Celeste", "Outer Wilds", "Echoes of the Eye")))
+                .andExpect(jsonPath("$[*].totalHours", contains(12.0, 10.0, 6.0)));
+        // Its hours count once in the totals, and it counts as a game.
         performAs(auth, get("/api/v1/stats/summary"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalGames").value(2))
+                .andExpect(jsonPath("$.totalGames").value(3))
                 .andExpect(jsonPath("$.totalSingleplayerHours").value(28.0));
-        // Year highlights fold the DLC the same way.
+        // The year highlights list it on its own too.
         performAs(auth, get("/api/v1/stats/years/2024"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.mostPlayed[*].gameName", contains("Outer Wilds", "Celeste")))
-                .andExpect(jsonPath("$.mostPlayed[0].totalHours").value(16.0));
+                .andExpect(jsonPath("$.mostPlayed[*].gameName", contains("Celeste", "Outer Wilds", "Echoes of the Eye")));
     }
 }

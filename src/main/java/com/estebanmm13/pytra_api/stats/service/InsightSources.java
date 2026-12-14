@@ -58,11 +58,10 @@ final class InsightSources {
     }
 
     /**
-     * The facts of the CONFIRMED games played in {@code play}'s year: that year's hours (runs and online, DLCs
-     * folded) and the rating of the runs ending in the year (the online rating has no year, so it is left out).
+     * The facts of the CONFIRMED games played in {@code play}'s year: that year's hours (runs and online) and the rating of the runs ending in the year (the online rating has no year, so it is left out).
      */
-    List<GameFacts> confirmedGameFacts(Long userId, GameParents parents, YearPlay play) {
-        Map<Long, Double> hours = parents.fold(play.hoursByGame());
+    List<GameFacts> confirmedGameFacts(Long userId, YearPlay play) {
+        Map<Long, Double> hours = play.hoursByGame();
         Map<Long, BigDecimal> ratingSums = new HashMap<>();
         Map<Long, Long> ratedCounts = new HashMap<>();
         for (Experience run : play.runs()) {
@@ -73,7 +72,7 @@ final class InsightSources {
         }
         List<GameFacts> facts = new ArrayList<>();
         for (GameReleaseRow game : gameRepository.findReleaseRowsByUserIdAndReviewStatus(userId, ReviewStatus.CONFIRMED)) {
-            if (parents.isDlc(game.gameId()) || !hours.containsKey(game.gameId())) {
+            if (!hours.containsKey(game.gameId())) {
                 continue;
             }
             long ratedCount = ratedCounts.getOrDefault(game.gameId(), 0L);
@@ -87,26 +86,15 @@ final class InsightSources {
 
     /** {@link #confirmedGameFacts(Long)} of all time ({@code year} null) or of {@code year}. */
     List<GameFacts> confirmedGameFacts(Long userId, Integer year) {
-        GameParents parents = gameParents(userId);
-        return year == null ? confirmedGameFacts(userId, parents) : confirmedGameFacts(userId, parents, yearPlay(userId, year));
-    }
-
-    /** DLC -> base game links of the user's games (one projection query). */
-    GameParents gameParents(Long userId) {
-        return GameParents.of(gameRepository, userId);
-    }
-
-    List<GameFacts> confirmedGameFacts(Long userId) {
-        return confirmedGameFacts(userId, gameParents(userId));
+        return year == null ? confirmedGameFacts(userId) : confirmedGameFacts(userId, yearPlay(userId, year));
     }
 
     /**
      * Three whole-user queries: game projections, run totals per game and online playtime rows. A game's
      * rating is the mean of its rated runs and its online general rating, each counting once (like the summary).
-     * DLCs are folded: a DLC has no facts of its own, its hours are added to its base game's, and the base
-     * game's rating stays its own.
+     * A DLC is a game of its own here, with its own hours and rating.
      */
-    List<GameFacts> confirmedGameFacts(Long userId, GameParents parents) {
+    List<GameFacts> confirmedGameFacts(Long userId) {
         Map<Long, GameRunTotals> runsByGame = new HashMap<>();
         for (GameRunTotals totals : experienceRepository.totalsGroupedByGameId(userId)) {
             runsByGame.put(totals.gameId(), totals);
@@ -124,16 +112,12 @@ final class InsightSources {
             ownHours.put(game.gameId(), (runs != null ? doubleOf(runs.hours()) : 0)
                     + (online != null ? doubleOf(online.totalHours()) : 0));
         }
-        Map<Long, Double> foldedHours = parents.fold(ownHours);
 
         List<GameFacts> facts = new ArrayList<>();
         for (GameReleaseRow game : games) {
-            if (parents.isDlc(game.gameId())) {
-                continue;
-            }
             GameRunTotals runs = runsByGame.get(game.gameId());
             OnlinePlaytimeRow online = onlineByGame.get(game.gameId());
-            double hours = foldedHours.getOrDefault(game.gameId(), 0.0);
+            double hours = ownHours.getOrDefault(game.gameId(), 0.0);
             BigDecimal ratingSum = runs != null ? runs.ratingSum() : null;
             long ratedCount = runs != null && runs.ratedCount() != null ? runs.ratedCount() : 0;
             if (online != null && online.generalRating() != null) {

@@ -22,6 +22,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -109,7 +110,7 @@ class StatsServiceImplYearOnlineTest {
     }
 
     @Test
-    void yearSummaryOnlineGamesAddADlcsHoursToItsBaseGameAndKeepTheTotal() {
+    void yearSummaryOnlineGamesListADlcOnItsOwnAndKeepTheTotal() {
         Game arena = Game.builder().id(2L).name("Arena").build();
         when(gameRepository.findAllByUserIdWithSagaAndGenres(USER_ID)).thenReturn(List.of(
                 arena, Game.builder().id(4L).name("Arena Season Pass").parentGame(arena).build()));
@@ -121,12 +122,9 @@ class StatsServiceImplYearOnlineTest {
         YearSummaryDto summary = service.getYearSummary(USER_ID, 2024);
 
         assertThat(summary.getOnlineHours()).isEqualTo(3.5);
-        assertThat(summary.getOnlineGames()).singleElement().satisfies(game -> {
-            assertThat(game.getGameId()).isEqualTo(2L);
-            assertThat(game.getGameName()).isEqualTo("Arena");
-            assertThat(game.getHours()).isEqualTo(3.5);
-            assertThat(game.getDayCount()).isEqualTo(3);
-        });
+        assertThat(summary.getOnlineGames())
+                .extracting(game -> game.getGameName(), game -> game.getHours(), game -> game.getDayCount())
+                .containsExactly(tuple("Arena", 2.5, 2L), tuple("Arena Season Pass", 1.0, 1L));
     }
 
     @Test

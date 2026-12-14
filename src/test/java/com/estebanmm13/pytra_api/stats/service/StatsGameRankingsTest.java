@@ -12,7 +12,6 @@ import com.estebanmm13.pytra_api.games.model.GameCategory;
 import com.estebanmm13.pytra_api.games.model.ReviewStatus;
 import com.estebanmm13.pytra_api.games.repository.GameAddedRow;
 import com.estebanmm13.pytra_api.games.repository.GameLabel;
-import com.estebanmm13.pytra_api.games.repository.GameParentRow;
 import com.estebanmm13.pytra_api.games.repository.GameReleaseRow;
 import com.estebanmm13.pytra_api.games.repository.GameRepository;
 import com.estebanmm13.pytra_api.stats.dto.GameRankingsDto;
@@ -230,57 +229,52 @@ class StatsGameRankingsTest {
     }
 
     // ---------------------------------------------------------------- DLCs
-
-    /** Delta (4) is a DLC of Alpha (1). */
-    private void deltaIsADlcOfAlpha() {
-        when(gameRepository.findParentRowsByUserId(USER_ID)).thenReturn(List.of(new GameParentRow(4L, 1L)));
-    }
+    // A DLC (here Delta, 4) is a game of its own: the stats never fold it into its base game.
 
     @Test
-    void topRatedGamesAddTheDlcHoursToItsBaseGameButKeepTheBaseGameRating() {
-        deltaIsADlcOfAlpha();
+    void topRatedGamesListADlcWithItsOwnRatingAndHours() {
         runTotals.add(new GameRunTotals(1L, 12.0, new BigDecimal("8"), 1L));
         runTotals.add(new GameRunTotals(4L, 3.0, new BigDecimal("10"), 1L));
 
         assertThat(service.getTopRatedGames(USER_ID, 50))
                 .extracting(TopRatedGameDto::gameName, TopRatedGameDto::rating, TopRatedGameDto::ratedCount,
                         TopRatedGameDto::hours)
-                .containsExactly(tuple("Alpha", new BigDecimal("8.00"), 1L, 15.0));
+                .containsExactly(tuple("Delta", new BigDecimal("10.00"), 1L, 3.0),
+                        tuple("Alpha", new BigDecimal("8.00"), 1L, 12.0));
     }
 
     @Test
-    void gameRankingsNeverListADlcAsAGameOfItsOwn() {
-        deltaIsADlcOfAlpha();
+    void gameRankingsListADlcAsAGameOfItsOwn() {
         run(4L, ExperienceStatus.COMPLETADO, 3);
         run(4L, ExperienceStatus.COMPLETADO, 4);
         run(1L, ExperienceStatus.COMPLETADO, 5);
         run(1L, ExperienceStatus.COMPLETADO, 6);
         playedDays(4L, 9);
         playedDays(1L, 2);
-        runTotals.add(new GameRunTotals(1L, 11.0, new BigDecimal("9"), 2L));
-        runTotals.add(new GameRunTotals(4L, 7.0, new BigDecimal("9"), 2L));
+        runTotals.add(new GameRunTotals(1L, 11.0, new BigDecimal("18"), 2L));
+        runTotals.add(new GameRunTotals(4L, 7.0, new BigDecimal("18"), 2L));
         addedRows.replaceAll(row -> new GameAddedRow(row.gameId(), row.category(), row.createdAt(), true));
 
         GameRankingsDto rankings = service.getGameRankings(USER_ID, 50);
 
-        assertThat(rankings.mostReplayed()).extracting(GameRankingsDto.ReplayedGame::gameName).containsExactly("Alpha");
-        assertThat(rankings.mostDaysPlayed()).extracting(GameRankingsDto.DaysPlayedGame::gameName).containsExactly("Alpha");
+        assertThat(rankings.mostReplayed()).extracting(GameRankingsDto.ReplayedGame::gameName)
+                .containsExactlyInAnyOrder("Alpha", "Delta");
+        assertThat(rankings.mostDaysPlayed()).extracting(GameRankingsDto.DaysPlayedGame::gameName)
+                .containsExactly("Delta", "Alpha");
         assertThat(rankings.longestPending()).extracting(GameRankingsDto.PendingGame::gameId)
-                .containsExactly(1L, 2L, 3L);
-        // Alpha with its DLC: 18 h, over the short gem cap of 15.
-        assertThat(rankings.shortGems()).isEmpty();
-        // The longest runs list runs, not games: the DLC's runs stay in it.
+                .containsExactlyInAnyOrder(1L, 2L, 3L, 4L);
+        // Each rated 9 and under the short gem cap of 15 h on its own.
+        assertThat(rankings.shortGems()).extracting(GameRankingsDto.ShortGem::gameName)
+                .containsExactlyInAnyOrder("Alpha", "Delta");
         assertThat(rankings.longestRuns()).extracting(GameRankingsDto.LongRun::gameName)
                 .containsExactly("Alpha", "Alpha", "Delta", "Delta");
     }
 
     @Test
-    void aDlcsDiaryDaysCountForItsBaseGameOncePerDay() {
-        deltaIsADlcOfAlpha();
+    void aDlcsDiaryDaysAreItsOwn() {
         LocalDate first = LocalDate.of(2026, 1, 1);
         diaryDays.add(new GamePlayedDay(1L, first));
         diaryDays.add(new GamePlayedDay(1L, first.plusDays(1)));
-        // Same day as Alpha's second one: one day played, not two.
         diaryDays.add(new GamePlayedDay(4L, first.plusDays(1)));
         diaryDays.add(new GamePlayedDay(4L, first.plusDays(2)));
         playedDays(3L, 2);
@@ -289,7 +283,7 @@ class StatsGameRankingsTest {
 
         assertThat(rankings.mostDaysPlayed())
                 .extracting(GameRankingsDto.DaysPlayedGame::gameName, GameRankingsDto.DaysPlayedGame::days)
-                .containsExactly(tuple("Alpha", 3L), tuple("Charlie", 2L));
+                .containsExactly(tuple("Alpha", 2L), tuple("Charlie", 2L), tuple("Delta", 2L));
     }
 
     /** {@code count} distinct diary days of {@code gameId}. */

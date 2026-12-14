@@ -16,7 +16,7 @@ import java.util.Objects;
  * What a user played in one year, with the year summary's rules: a run is played in the year when it ends
  * there ({@link ExperiencePeriod#yearOf}) or has hours in it ({@link RunHours}); its hours are only the
  * year's. A game's hours in the year are its runs' plus its counted online diary hours of the year
- * (own game ids, DLCs not folded).
+ * (own game ids).
  */
 final class YearPlay {
 

@@ -43,9 +43,7 @@ import java.util.function.Function;
  * Averages are rounded to 2 decimals before ranking and before the inclusive thresholds
  * (surprise >= 8.5, disappointment <= 6). Ties: more hours first, then game name.
  *
- * <p>DLCs (games with a base game in {@code gamesById}) are part of their base game: their hours count for it
- * in mostPlayed and they are never a rated highlight of their own (their ratings never change the base game's).
- * Sagas and genres count the base game once.
+ * <p>A DLC is a game of its own: it can be the GOTY, a surprise or a disappointment, and its hours are its own.
  */
 public final class YearHighlightsCalculator {
 
@@ -130,7 +128,6 @@ public final class YearHighlightsCalculator {
     public static YearHighlights compute(int year, Collection<Experience> experiences, Map<Long, Game> gamesById,
                                          java.util.function.ToDoubleFunction<Experience> hoursInYear,
                                          Long gotyChoice) {
-        GameParents parents = GameParents.ofGames(gamesById.values());
         List<Experience> completed = new ArrayList<>();
         List<Experience> abandoned = new ArrayList<>();
         Map<Long, Double> playedHours = new HashMap<>();
@@ -141,11 +138,10 @@ public final class YearHighlightsCalculator {
             if (isCompletedIn(experience, year)) completed.add(experience);
             if (isAbandonedIn(experience, year)) abandoned.add(experience);
             double hours = hoursInYear.applyAsDouble(experience);
-            if (hours > 0) playedHours.merge(parents.rankingIdOf(experience.getGameId()), hours, Double::sum);
+            if (hours > 0) playedHours.merge(experience.getGameId(), hours, Double::sum);
         }
 
-        List<RatedGameDto> ranked = new ArrayList<>(rankByRating(
-                completed.stream().filter(run -> !parents.isDlc(run.getGameId())).toList(), gamesById));
+        List<RatedGameDto> ranked = new ArrayList<>(rankByRating(completed, gamesById));
         List<RatedGameDto> tied = tiedOnTop(ranked);
         boolean gotyChosen = tied.size() > 1 && tied.stream().anyMatch(game -> game.getGameId().equals(gotyChoice));
         if (gotyChosen) {
@@ -166,8 +162,7 @@ public final class YearHighlightsCalculator {
 
         List<Experience> finishedOrDropped = new ArrayList<>(completed);
         finishedOrDropped.addAll(abandoned);
-        List<RatedGameBriefDto> disappointments = rankByRating(
-                finishedOrDropped.stream().filter(run -> !parents.isDlc(run.getGameId())).toList(), gamesById)
+        List<RatedGameBriefDto> disappointments = rankByRating(finishedOrDropped, gamesById)
                 .stream()
                 .filter(game -> game.getAvgRating().compareTo(DISAPPOINTMENT_MAX_RATING) <= 0)
                 .sorted(WORST_FIRST)
@@ -179,8 +174,8 @@ public final class YearHighlightsCalculator {
                 goty,
                 ranked.stream().limit(TOP_LIMIT).toList(),
                 mostPlayed(playedHours, gamesById),
-                topSagas(completed, gamesById, parents),
-                topGenres(completed, gamesById, parents),
+                topSagas(completed, gamesById),
+                topGenres(completed, gamesById),
                 surprises,
                 disappointments,
                 gotyTies,
@@ -221,14 +216,13 @@ public final class YearHighlightsCalculator {
         return result.stream().limit(TOP_LIMIT).toList();
     }
 
-    private static List<YearSagaStatDto> topSagas(List<Experience> completed, Map<Long, Game> gamesById,
-                                                  GameParents parents) {
+    private static List<YearSagaStatDto> topSagas(List<Experience> completed, Map<Long, Game> gamesById) {
         Map<Long, Bucket> buckets = new LinkedHashMap<>();
         for (Experience experience : completed) {
             Game game = gamesById.get(experience.getGameId());
             if (game.getSaga() != null) {
                 buckets.computeIfAbsent(game.getSaga().getId(), id -> new Bucket(id, game.getSaga().getName()))
-                        .add(experience, parents.rankingIdOf(experience.getGameId()));
+                        .add(experience, experience.getGameId());
             }
         }
         return sortedBuckets(buckets.values()).stream()
@@ -237,13 +231,12 @@ public final class YearHighlightsCalculator {
     }
 
     /** Each run counts once for every genre of its game. */
-    private static List<YearGenreStatDto> topGenres(List<Experience> completed, Map<Long, Game> gamesById,
-                                                    GameParents parents) {
+    private static List<YearGenreStatDto> topGenres(List<Experience> completed, Map<Long, Game> gamesById) {
         Map<Long, Bucket> buckets = new LinkedHashMap<>();
         for (Experience experience : completed) {
             for (Genre genre : gamesById.get(experience.getGameId()).getGenres()) {
                 buckets.computeIfAbsent(genre.getId(), id -> new Bucket(id, genre.getName()))
-                        .add(experience, parents.rankingIdOf(experience.getGameId()));
+                        .add(experience, experience.getGameId());
             }
         }
         return sortedBuckets(buckets.values()).stream()
@@ -294,7 +287,7 @@ public final class YearHighlightsCalculator {
             this.name = name;
         }
 
-        /** {@code gameId}: the game the run counts for (the base game of a DLC). */
+        /** {@code gameId}: the game the run belongs to. */
         void add(Experience experience, Long gameId) {
             experienceCount++;
             gameIds.add(gameId);

@@ -110,11 +110,4 @@ public interface GameRepository extends JpaRepository<Game, Long> {
     /** True when some game (a DLC) has this game as its base game. */
     boolean existsByParentGameId(Long parentGameId);
 
-    /** DLCs of the user in that review status (games with a base game). */
-    long countByUserIdAndReviewStatusAndParentGameIsNotNull(Long userId, ReviewStatus reviewStatus);
-
-    /** Every DLC of the user with its base game id (games without a base game are absent). */
-    @Query("SELECT new com.estebanmm13.pytra_api.games.repository.GameParentRow(g.id, g.parentGame.id) "
-            + "FROM Game g WHERE g.userId = :userId AND g.parentGame IS NOT NULL")
-    List<GameParentRow> findParentRowsByUserId(@Param("userId") Long userId);
 }
