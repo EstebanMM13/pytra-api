@@ -415,6 +415,47 @@ class ExternalPlaytimeWriterTest {
     }
 
     @Test
+    void aSessionPastMidnightIsSplitBetweenBothDays() {
+        // Madrid user plays 23:00 -> 01:30 (UTC server: 22:00 -> 00:30) and syncs the next morning.
+        Game game = game(GameCategory.ONLINE, ReviewStatus.CONFIRMED);
+        GamePlatformLink link = link(game, ExternalPlatform.STEAM, 600);
+        link.setLastSyncedAt(LocalDateTime.of(2026, 10, 20, 12, 0).atZone(MADRID)
+                .withZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime());
+        link.setLastPlayedAt(LocalDateTime.of(2026, 10, 22, 1, 30).atZone(MADRID).toInstant());
+        LocalDateTime now = LocalDateTime.of(2026, 10, 22, 10, 0).atZone(MADRID)
+                .withZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime();
+        ExternalPlaytimeWriter madridWriter = new ExternalPlaytimeWriter(experienceRepository,
+                onlinePlaytimeRepository, platformService, hybridPlaytimeReconciler, syncedPlayRecorder,
+                AppTimeZone.of(MADRID));
+
+        madridWriter.applySyncedTotal(link, 750, now);
+
+        verify(syncedPlayRecorder).record(USER_ID, GAME_ID, null, LocalDate.of(2026, 10, 21), 60);
+        verify(syncedPlayRecorder).record(USER_ID, GAME_ID, null, LocalDate.of(2026, 10, 22), 90);
+    }
+
+    @Test
+    void playDaysSpreadTheDeltaBackFromTheLastPlayedTime() {
+        LocalDateTime previousSync = LocalDateTime.of(2026, 10, 20, 12, 0);
+        LocalDateTime now = LocalDateTime.of(2026, 10, 22, 10, 0);
+        Instant end = LocalDateTime.of(2026, 10, 22, 1, 30).atZone(UTC).toInstant();
+
+        // Same day: one entry.
+        assertThat(ExternalPlaytimeWriter.playDays(end, previousSync, now, 60, UTC, UTC))
+                .containsExactly(java.util.Map.entry(LocalDate.of(2026, 10, 22), 60L));
+        // Over two midnights: 26h ending 01:30 -> 30 min, 24h, 90 min.
+        assertThat(ExternalPlaytimeWriter.playDays(end, previousSync, now, 26 * 60, UTC, UTC))
+                .containsExactly(
+                        java.util.Map.entry(LocalDate.of(2026, 10, 20), 30L),
+                        java.util.Map.entry(LocalDate.of(2026, 10, 21), 24 * 60L),
+                        java.util.Map.entry(LocalDate.of(2026, 10, 22), 90L));
+        // The play cannot start before the previous sync: 00:00 -> 01:30 holds all 150 minutes.
+        LocalDateTime midnightSync = LocalDateTime.of(2026, 10, 22, 0, 0);
+        assertThat(ExternalPlaytimeWriter.playDays(end, midnightSync, now, 150, UTC, UTC))
+                .containsExactly(java.util.Map.entry(LocalDate.of(2026, 10, 22), 150L));
+    }
+
+    @Test
     void playDateIsTheUsersCalendarDayNotTheServers() {
         // UTC server, user in Madrid (UTC+1 on 29 Oct 2026): 23:30 UTC on the 28th is 00:30 on the 29th there.
         LocalDateTime previousSync = LocalDateTime.of(2026, 10, 28, 12, 0);

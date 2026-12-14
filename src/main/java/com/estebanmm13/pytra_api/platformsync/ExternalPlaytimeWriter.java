@@ -19,12 +19,15 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -139,9 +142,8 @@ public class ExternalPlaytimeWriter {
         if (game.getCategory() == null || deltaMinutes <= 0) {
             return;
         }
-        LocalDate day = playDate(link.getLastPlayedAt(), previousSyncAt, now, ZoneId.systemDefault(),
-                appTimeZone.zone());
-        recordInDiary(link, game, deltaMinutes, day);
+        playDays(link.getLastPlayedAt(), previousSyncAt, now, deltaMinutes, ZoneId.systemDefault(), appTimeZone.zone())
+                .forEach((day, minutes) -> recordInDiary(link, game, minutes, day));
     }
 
     private void recordInDiary(GamePlatformLink link, Game game, long deltaMinutes, LocalDate day) {
@@ -155,23 +157,72 @@ public class ExternalPlaytimeWriter {
     }
 
     /**
-     * The calendar day (in {@code appZone}, the users' zone) the play happened: the platform's last-played
+     * The calendar day (in {@code appZone}, the users' zone) the play ended: the platform's last-played
      * time when it falls between the previous sync and now (a stale or skewed value says nothing about this
      * delta), otherwise the sync time. {@code previousSyncAt} and {@code now} are server-zone LocalDateTimes,
      * like every other timestamp of the sync.
      */
     static LocalDate playDate(Instant lastPlayedAt, LocalDateTime previousSyncAt, LocalDateTime now,
                               ZoneId serverZone, ZoneId appZone) {
+        return LocalDate.ofInstant(playEnd(lastPlayedAt, previousSyncAt, now, serverZone), appZone);
+    }
+
+    /**
+     * The {@code minutes} of play split by calendar day (in {@code appZone}), oldest first. Platforms only
+     * report a cumulative total and one last-played time, so the play is taken as one continuous session
+     * ending at {@link #playDate}'s instant and starting no earlier than the previous sync: a session from
+     * 23:00 to 01:30 gives 60 minutes to the first day and 90 to the second. The minutes always add up to
+     * {@code minutes}.
+     */
+    static Map<LocalDate, Long> playDays(Instant lastPlayedAt, LocalDateTime previousSyncAt, LocalDateTime now,
+                                         long minutes, ZoneId serverZone, ZoneId appZone) {
+        Map<LocalDate, Long> days = new LinkedHashMap<>();
+        if (minutes <= 0) {
+            return days;
+        }
+        Instant end = playEnd(lastPlayedAt, previousSyncAt, now, serverZone);
+        Instant start = end.minus(Duration.ofMinutes(minutes));
+        if (previousSyncAt != null) {
+            Instant previousSync = previousSyncAt.atZone(serverZone).toInstant();
+            if (previousSync.isAfter(start) && previousSync.isBefore(end)) {
+                start = previousSync;
+            }
+        }
+        LocalDate lastDay = LocalDate.ofInstant(end, appZone);
+        long sessionSeconds = Duration.between(start, end).getSeconds();
+        long given = 0;
+        for (LocalDate day = LocalDate.ofInstant(start, appZone); day.isBefore(lastDay); day = day.plusDays(1)) {
+            Instant dayStart = day.atStartOfDay(appZone).toInstant();
+            Instant dayEnd = day.plusDays(1).atStartOfDay(appZone).toInstant();
+            long seconds = Duration.between(dayStart.isAfter(start) ? dayStart : start, dayEnd).getSeconds();
+            long dayMinutes = Math.round((double) minutes * seconds / sessionSeconds);
+            if (dayMinutes > 0) {
+                days.put(day, dayMinutes);
+                given += dayMinutes;
+            }
+        }
+        // The last day takes the rest, so rounding never loses or adds a minute.
+        if (minutes - given > 0) {
+            days.put(lastDay, minutes - given);
+        }
+        return days;
+    }
+
+    /**
+     * When the play ended: the platform's last-played time when it falls between the previous sync and now,
+     * otherwise the sync time.
+     */
+    private static Instant playEnd(Instant lastPlayedAt, LocalDateTime previousSyncAt, LocalDateTime now,
+                                   ZoneId serverZone) {
         Instant syncedAt = now.atZone(serverZone).toInstant();
-        Instant playedAt = syncedAt;
         if (lastPlayedAt != null) {
             boolean afterPreviousSync = previousSyncAt == null
                     || !lastPlayedAt.isBefore(previousSyncAt.atZone(serverZone).toInstant());
             if (afterPreviousSync && !lastPlayedAt.isAfter(syncedAt)) {
-                playedAt = lastPlayedAt;
+                return lastPlayedAt;
             }
         }
-        return LocalDate.ofInstant(playedAt, appZone);
+        return syncedAt;
     }
 
     /**
