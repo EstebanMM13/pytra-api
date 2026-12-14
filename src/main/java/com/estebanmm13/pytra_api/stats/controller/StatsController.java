@@ -79,6 +79,17 @@ public class StatsController {
                 "oldest".equals(order)));
     }
 
+    /**
+     * Picks the year's GOTY among the games tied on its best average ({@code gameId} null: the automatic pick
+     * again) and answers the updated year summary; any other game is a 400 INVALID_GOTY_CHOICE.
+     */
+    @PutMapping("/years/{year}/goty")
+    public ResponseEntity<YearSummaryDto> chooseGoty(@PathVariable int year,
+                                                     @RequestBody YearGotyRequestDto request) {
+        return ResponseEntity.ok(statsService.chooseGoty(currentUserResolver.getCurrentUserId(), year,
+                request.getGameId()));
+    }
+
     /** EN_CURSO experiences across all games, plus COMPLETADO ones in their postgame. */
     @GetMapping("/in-progress")
     public ResponseEntity<List<InProgressExperienceDto>> getInProgress() {

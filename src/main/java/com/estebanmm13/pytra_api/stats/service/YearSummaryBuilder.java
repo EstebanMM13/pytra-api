@@ -16,6 +16,7 @@ import com.estebanmm13.pytra_api.stats.dto.YearNoteDto;
 import com.estebanmm13.pytra_api.stats.dto.YearOnlineGameDto;
 import com.estebanmm13.pytra_api.stats.dto.YearRunRole;
 import com.estebanmm13.pytra_api.stats.dto.YearSummaryDto;
+import com.estebanmm13.pytra_api.stats.model.YearNote;
 import com.estebanmm13.pytra_api.stats.repository.YearNoteRepository;
 import com.estebanmm13.pytra_api.stats.service.StatsServiceImpl.Accumulator;
 
@@ -69,8 +70,9 @@ final class YearSummaryBuilder {
                 .filter(experience -> Objects.equals(ExperiencePeriod.yearOf(experience), year)
                         || runHours.playedIn(experience, year))
                 .toList();
-        YearHighlightsCalculator.YearHighlights highlights =
-                YearHighlightsCalculator.compute(year, allExperiences, games, run -> runHours.inYear(run, year));
+        Optional<YearNote> note = yearNoteRepository.findByUserIdAndYear(userId, year);
+        YearHighlightsCalculator.YearHighlights highlights = YearHighlightsCalculator.compute(year, allExperiences,
+                games, run -> runHours.inYear(run, year), note.map(YearNote::getGotyGameId).orElse(null));
 
         double[] hoursByMonth = runHours.byMonth(year);
         double hoursWithoutMonth = runHours.withoutMonth(year);
@@ -159,11 +161,11 @@ final class YearSummaryBuilder {
                 highlights.topGenres(),
                 highlights.surprises(),
                 highlights.disappointments(),
-                yearNoteRepository.findByUserIdAndYear(userId, year)
-                        .map(StatsServiceImpl::toNoteDto)
-                        .orElse(new YearNoteDto(null, null, null)),
+                note.map(StatsServiceImpl::toNoteDto).orElse(new YearNoteDto(null, null, null)),
                 online.hours(),
-                online.games()
+                online.games(),
+                highlights.gotyTies(),
+                highlights.gotyChosen()
         );
     }
 

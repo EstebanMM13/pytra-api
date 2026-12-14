@@ -201,15 +201,35 @@ public class StatsServiceImpl implements StatsService {
 
     @Override
     @Transactional
+    public YearSummaryDto chooseGoty(Long userId, int year, Long gameId) {
+        YearSummaryDto summary = yearSummaryBuilder.build(userId, year);
+        boolean tied = summary.getGoty() != null && (summary.getGoty().getGameId().equals(gameId)
+                || summary.getGotyTies().stream().anyMatch(game -> game.getGameId().equals(gameId)));
+        if (gameId != null && !tied) {
+            throw new InvalidRequestException(InvalidRequestException.INVALID_GOTY_CHOICE);
+        }
+        saveNote(userId, year, note -> note.setGotyGameId(gameId));
+        return yearSummaryBuilder.build(userId, year);
+    }
+
+    @Override
+    @Transactional
     public YearNoteDto upsertYearNote(Long userId, int year, YearNoteRequestDto request) {
         requireValidYear(year);
+        return toNoteDto(saveNote(userId, year, note -> {
+            note.setSummary(blankToNull(request.getSummary()));
+            note.setHighlights(blankToNull(request.getHighlights()));
+        }));
+    }
+
+    /** Creates or updates the year's note row (texts and GOTY pick share it); a concurrent first save is a 409. */
+    private YearNote saveNote(Long userId, int year, java.util.function.Consumer<YearNote> change) {
         YearNote note = yearNoteRepository.findByUserIdAndYear(userId, year)
                 .orElseGet(() -> YearNote.builder().userId(userId).year(year).build());
-        note.setSummary(blankToNull(request.getSummary()));
-        note.setHighlights(blankToNull(request.getHighlights()));
+        change.accept(note);
         try {
             // Flush now so two concurrent first saves surface as 409 instead of a 500 at commit.
-            return toNoteDto(yearNoteRepository.saveAndFlush(note));
+            return yearNoteRepository.saveAndFlush(note);
         } catch (DataIntegrityViolationException e) {
             // Only the (user_id, year) race is a conflict; any other integrity error is a real bug.
             if (violates(e, YEAR_NOTE_UNIQUE_CONSTRAINT)) {

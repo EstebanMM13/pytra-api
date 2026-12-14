@@ -32,6 +32,12 @@ public class YearNote {
     private String highlights;
 
     @UpdateTimestamp
+    /**
+     * The GOTY picked among the games tied on the year's best average; only honoured while that game is
+     * still one of them (else the automatic pick stands). Null: never picked.
+     */
+    private Long gotyGameId;
+
     @Column(nullable = false)
     private LocalDateTime updatedAt;
 }

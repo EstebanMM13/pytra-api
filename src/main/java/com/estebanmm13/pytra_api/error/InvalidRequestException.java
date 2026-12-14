@@ -10,6 +10,8 @@ public class InvalidRequestException extends RuntimeException {
     public static final String INVALID_STATS_RANGE = "INVALID_STATS_RANGE";
     /** A runs list order other than "newest" or "oldest". */
     public static final String INVALID_STATS_ORDER = "INVALID_STATS_ORDER";
+    /** A GOTY pick that is not one of the games tied on the year's best average. */
+    public static final String INVALID_GOTY_CHOICE = "INVALID_GOTY_CHOICE";
     public static final String INVALID_EXPORT_FORMAT = "INVALID_EXPORT_FORMAT";
     public static final String CONFIRMATION_MISMATCH = "CONFIRMATION_MISMATCH";
     public static final String INVALID_PASSWORD = "INVALID_PASSWORD";

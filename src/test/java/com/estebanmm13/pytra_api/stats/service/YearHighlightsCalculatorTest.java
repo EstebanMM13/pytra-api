@@ -338,8 +338,64 @@ class YearHighlightsCalculatorTest {
                 .extracting(BigDecimal::toPlainString).containsExactly("7");
     }
 
+    @Test
+    void aTieOnTheBestAverageGoesToTheMostHoursAndListsTheOtherTiedGames() {
+        game(1, "Short nine");
+        game(2, "Long nine");
+        game(3, "Eight");
+        run(1, COMPLETADO, 9, 10.0, IN_YEAR, YEAR);
+        run(2, COMPLETADO, 9, 40.0, IN_YEAR, YEAR);
+        run(3, COMPLETADO, 8, 90.0, IN_YEAR, YEAR);
+
+        YearHighlights highlights = compute();
+
+        assertThat(highlights.goty().getGameName()).isEqualTo("Long nine");
+        assertThat(highlights.gotyTies()).extracting(RatedGameDto::getGameName).containsExactly("Short nine");
+        assertThat(highlights.gotyChosen()).isFalse();
+    }
+
+    @Test
+    void thePickedGameIsTheGotyWhileItTiesAndLeadsTheTopRated() {
+        game(1, "Short nine");
+        game(2, "Long nine");
+        game(3, "Eight");
+        run(1, COMPLETADO, 9, 10.0, IN_YEAR, YEAR);
+        run(2, COMPLETADO, 9, 40.0, IN_YEAR, YEAR);
+        run(3, COMPLETADO, 8, 90.0, IN_YEAR, YEAR);
+
+        YearHighlights picked = compute(1L);
+
+        assertThat(picked.goty().getGameName()).isEqualTo("Short nine");
+        assertThat(picked.gotyChosen()).isTrue();
+        assertThat(picked.gotyTies()).extracting(RatedGameDto::getGameName).containsExactly("Long nine");
+        assertThat(picked.topRated()).extracting(RatedGameDto::getGameName)
+                .containsExactly("Short nine", "Long nine", "Eight");
+        // A pick outside the tie is ignored: the automatic GOTY stands.
+        YearHighlights outside = compute(3L);
+        assertThat(outside.goty().getGameName()).isEqualTo("Long nine");
+        assertThat(outside.gotyChosen()).isFalse();
+    }
+
+    @Test
+    void withoutATieThereAreNoTiedGamesAndAnOldPickIsIgnored() {
+        game(1, "Nine");
+        game(2, "Eight");
+        run(1, COMPLETADO, 9, 10.0, IN_YEAR, YEAR);
+        run(2, COMPLETADO, 8, 40.0, IN_YEAR, YEAR);
+
+        YearHighlights highlights = compute(2L);
+
+        assertThat(highlights.goty().getGameName()).isEqualTo("Nine");
+        assertThat(highlights.gotyTies()).isEmpty();
+        assertThat(highlights.gotyChosen()).isFalse();
+    }
+
     private YearHighlights compute() {
         return YearHighlightsCalculator.compute(YEAR, experiences, games);
+    }
+
+    private YearHighlights compute(Long gotyChoice) {
+        return YearHighlightsCalculator.compute(YEAR, experiences, games, run -> 0, gotyChoice);
     }
 
     private void game(long id, String name) {

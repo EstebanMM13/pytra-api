@@ -56,4 +56,8 @@ public class YearSummaryDto {
     private double onlineHours;
     /** Online games with diary hours in the year (their share of {@link #onlineHours}), most hours first. */
     private List<YearOnlineGameDto> onlineGames;
+    /** The other games with the GOTY's average (ranking order); empty without a tie. The GOTY can be picked among them. */
+    private List<RatedGameDto> gotyTies;
+    /** The GOTY is the user's pick among the tied games (PUT /stats/years/{year}/goty), not the automatic one. */
+    private boolean gotyChosen;
 }

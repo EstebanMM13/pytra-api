@@ -73,6 +73,10 @@ public final class YearHighlightsCalculator {
     private YearHighlightsCalculator() {
     }
 
+    /**
+     * @param gotyTies   the other games with the GOTY's average, in ranking order; empty without a tie
+     * @param gotyChosen the GOTY is the user's pick among the tied games, not the automatic one
+     */
     public record YearHighlights(
             RatedGameDto goty,
             List<RatedGameDto> topRated,
@@ -80,7 +84,9 @@ public final class YearHighlightsCalculator {
             List<YearSagaStatDto> topSagas,
             List<YearGenreStatDto> topGenres,
             List<RatedGameBriefDto> surprises,
-            List<RatedGameBriefDto> disappointments) {
+            List<RatedGameBriefDto> disappointments,
+            List<RatedGameDto> gotyTies,
+            boolean gotyChosen) {
     }
 
     public static boolean isCompletedIn(Experience experience, int year) {
@@ -114,6 +120,16 @@ public final class YearHighlightsCalculator {
      */
     public static YearHighlights compute(int year, Collection<Experience> experiences, Map<Long, Game> gamesById,
                                          java.util.function.ToDoubleFunction<Experience> hoursInYear) {
+        return compute(year, experiences, gamesById, hoursInYear, null);
+    }
+
+    /**
+     * @param gotyChoice the game the user picked as GOTY; it wins only while it ties on the best average (more
+     *                   hours, then the name, break the tie otherwise)
+     */
+    public static YearHighlights compute(int year, Collection<Experience> experiences, Map<Long, Game> gamesById,
+                                         java.util.function.ToDoubleFunction<Experience> hoursInYear,
+                                         Long gotyChoice) {
         GameParents parents = GameParents.ofGames(gamesById.values());
         List<Experience> completed = new ArrayList<>();
         List<Experience> abandoned = new ArrayList<>();
@@ -128,9 +144,18 @@ public final class YearHighlightsCalculator {
             if (hours > 0) playedHours.merge(parents.rankingIdOf(experience.getGameId()), hours, Double::sum);
         }
 
-        List<RatedGameDto> ranked = rankByRating(
-                completed.stream().filter(run -> !parents.isDlc(run.getGameId())).toList(), gamesById);
+        List<RatedGameDto> ranked = new ArrayList<>(rankByRating(
+                completed.stream().filter(run -> !parents.isDlc(run.getGameId())).toList(), gamesById));
+        List<RatedGameDto> tied = tiedOnTop(ranked);
+        boolean gotyChosen = tied.size() > 1 && tied.stream().anyMatch(game -> game.getGameId().equals(gotyChoice));
+        if (gotyChosen) {
+            // The pick leads the tie (and the top rated); the others keep their order behind it.
+            RatedGameDto chosen = tied.stream().filter(game -> game.getGameId().equals(gotyChoice)).findFirst().orElseThrow();
+            ranked.remove(chosen);
+            ranked.addFirst(chosen);
+        }
         RatedGameDto goty = ranked.isEmpty() ? null : ranked.getFirst();
+        List<RatedGameDto> gotyTies = tied.size() > 1 ? ranked.subList(1, tied.size()).stream().toList() : List.of();
 
         List<RatedGameBriefDto> surprises = ranked.stream()
                 .filter(game -> game.getAvgRating().compareTo(SURPRISE_MIN_RATING) >= 0)
@@ -157,7 +182,16 @@ public final class YearHighlightsCalculator {
                 topSagas(completed, gamesById, parents),
                 topGenres(completed, gamesById, parents),
                 surprises,
-                disappointments);
+                disappointments,
+                gotyTies,
+                gotyChosen);
+    }
+
+    /** The leading games of a best-first ranking that share its first average. */
+    private static List<RatedGameDto> tiedOnTop(List<RatedGameDto> ranked) {
+        if (ranked.isEmpty()) return List.of();
+        BigDecimal best = ranked.getFirst().getAvgRating();
+        return ranked.stream().takeWhile(game -> game.getAvgRating().compareTo(best) == 0).toList();
     }
 
     /** Games with at least one rated run among {@code runs}, best average first. */
