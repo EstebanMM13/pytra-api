@@ -3,6 +3,7 @@ package com.estebanmm13.pytra_api.stats.controller;
 import com.estebanmm13.pytra_api.auth.security.CurrentUserResolver;
 import com.estebanmm13.pytra_api.error.InvalidRequestException;
 import com.estebanmm13.pytra_api.stats.dto.*;
+import com.estebanmm13.pytra_api.stats.service.RunListService;
 import com.estebanmm13.pytra_api.stats.service.StatsInsightsService;
 import com.estebanmm13.pytra_api.stats.service.StatsService;
 import lombok.RequiredArgsConstructor;
@@ -30,6 +31,7 @@ public class StatsController {
 
     private final StatsService statsService;
     private final StatsInsightsService statsInsightsService;
+    private final RunListService runListService;
     private final CurrentUserResolver currentUserResolver;
 
     @GetMapping("/summary")
@@ -60,6 +62,21 @@ public class StatsController {
             @PathVariable int year,
             @Valid @RequestBody YearNoteRequestDto yearNoteRequestDto) {
         return ResponseEntity.ok(statsService.upsertYearNote(currentUserResolver.getCurrentUserId(), year, yearNoteRequestDto));
+    }
+
+    /**
+     * Every run of the user, a page at a time (page from 0, size 1-50, values out of range clamped): newest
+     * first by start (end when undated), or {@code order=oldest}; runs without dates always last.
+     */
+    @GetMapping("/runs")
+    public ResponseEntity<RunListPageDto> getRuns(@RequestParam(defaultValue = "0") int page,
+                                                  @RequestParam(defaultValue = "10") int size,
+                                                  @RequestParam(defaultValue = "newest") String order) {
+        if (!"newest".equals(order) && !"oldest".equals(order)) {
+            throw new InvalidRequestException(InvalidRequestException.INVALID_STATS_ORDER);
+        }
+        return ResponseEntity.ok(runListService.getRuns(currentUserResolver.getCurrentUserId(), page, size,
+                "oldest".equals(order)));
     }
 
     /** EN_CURSO experiences across all games, plus COMPLETADO ones in their postgame. */

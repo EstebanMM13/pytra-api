@@ -8,6 +8,7 @@ import com.estebanmm13.pytra_api.stats.dto.GameRankingsDto;
 import com.estebanmm13.pytra_api.stats.dto.GenreStatDto;
 import com.estebanmm13.pytra_api.stats.dto.ReleaseEraStatsDto;
 import com.estebanmm13.pytra_api.stats.dto.SagaStatDto;
+import com.estebanmm13.pytra_api.stats.service.RunListService;
 import com.estebanmm13.pytra_api.stats.service.StatsInsightsService;
 import com.estebanmm13.pytra_api.stats.service.StatsService;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,7 +41,7 @@ class StatsControllerTest {
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.standaloneSetup(new StatsController(statsService, insightsService, currentUserResolver))
+        mockMvc = MockMvcBuilders.standaloneSetup(new StatsController(statsService, insightsService, mock(RunListService.class), currentUserResolver))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
         when(currentUserResolver.getCurrentUserId()).thenReturn(USER_ID);

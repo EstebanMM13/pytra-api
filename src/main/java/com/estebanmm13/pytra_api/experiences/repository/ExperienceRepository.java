@@ -2,6 +2,8 @@ package com.estebanmm13.pytra_api.experiences.repository;
 
 import com.estebanmm13.pytra_api.experiences.model.Experience;
 import com.estebanmm13.pytra_api.experiences.model.ExperienceStatus;
+import com.estebanmm13.pytra_api.stats.dto.RunListItemDto;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -51,6 +53,34 @@ public interface ExperienceRepository extends JpaRepository<Experience, Long> {
     List<Experience> findAllByUserIdAndStatusIn(Long userId, Collection<ExperienceStatus> statuses);
     @EntityGraph(attributePaths = "platform")
     List<Experience> findAllByUserIdAndRatingIsNotNullOrderByRatingDesc(Long userId);
+
+    /**
+     * A page of the all-time runs list, newest first: by the run's start (its end when it has no start), the
+     * runs without dates last, then the newest created. Reads only the row's columns (no texts) and serves
+     * the page from the index {@code ix_experiences_user_played} (V49) without sorting every run.
+     */
+    @Query("""
+            SELECT new com.estebanmm13.pytra_api.stats.dto.RunListItemDto(
+                       e.id, e.gameId, g.name, g.coverImageUrl, e.runLabel, e.status, e.hours, e.rating,
+                       e.platinum, e.fullCompletion, e.postgame, e.startDate, e.endDate, e.year)
+            FROM Experience e JOIN Game g ON g.id = e.gameId
+            WHERE e.userId = :userId
+            ORDER BY COALESCE(e.startDate, e.endDate) DESC NULLS LAST, e.id DESC
+            """)
+    List<RunListItemDto> findRunListPageNewestFirst(@Param("userId") Long userId, Pageable page);
+
+    /** {@link #findRunListPageNewestFirst} the other way round; the runs without dates stay last. */
+    @Query("""
+            SELECT new com.estebanmm13.pytra_api.stats.dto.RunListItemDto(
+                       e.id, e.gameId, g.name, g.coverImageUrl, e.runLabel, e.status, e.hours, e.rating,
+                       e.platinum, e.fullCompletion, e.postgame, e.startDate, e.endDate, e.year)
+            FROM Experience e JOIN Game g ON g.id = e.gameId
+            WHERE e.userId = :userId
+            ORDER BY COALESCE(e.startDate, e.endDate) ASC NULLS LAST, e.id ASC
+            """)
+    List<RunListItemDto> findRunListPageOldestFirst(@Param("userId") Long userId, Pageable page);
+
+    long countByUserId(Long userId);
 
     /** Hours and rating totals of the user's runs, one row per game. */
     @Query("""
