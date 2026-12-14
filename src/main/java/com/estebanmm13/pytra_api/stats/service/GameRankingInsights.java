@@ -16,9 +16,9 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.*;
+import java.util.function.ToDoubleFunction;
 
 import static com.estebanmm13.pytra_api.stats.service.InsightMath.clampLimit;
-import static com.estebanmm13.pytra_api.stats.service.InsightMath.hoursOf;
 import static com.estebanmm13.pytra_api.stats.service.InsightMath.round1;
 
 /** Game rankings: most replayed, longest runs, short gems, most days played and longest pending. */
@@ -44,13 +44,20 @@ final class GameRankingInsights {
         this.gameRepository = gameRepository;
     }
 
-    GameRankingsDto rankings(Long userId, int limit) {
+    /**
+     * The rankings of all time ({@code year} null) or of a year: there, the games and runs played in it with
+     * that year's hours (a replayed game is one with 2+ runs, one of them played in the year), the short gems
+     * among them and their diary days of the year. The pending games do not depend on the year.
+     */
+    GameRankingsDto rankings(Long userId, int limit, Integer year) {
         int cap = clampLimit(limit);
         GameParents parents = sources.gameParents(userId);
+        YearPlay play = year != null ? sources.yearPlay(userId, year) : null;
         // Facts hold base games only (DLC hours folded in); DLC runs stay for the run-based lists.
-        List<GameFacts> facts = sources.confirmedGameFacts(userId, parents);
+        List<GameFacts> allTimeFacts = sources.confirmedGameFacts(userId, parents);
+        List<GameFacts> facts = play != null ? sources.confirmedGameFacts(userId, parents, play) : allTimeFacts;
         Set<Long> confirmed = new HashSet<>();
-        facts.forEach(game -> confirmed.add(game.gameId()));
+        allTimeFacts.forEach(game -> confirmed.add(game.gameId()));
         Map<Long, String> names = new HashMap<>();
         for (GameLabel label : gameRepository.findLabelsByUserId(userId)) {
             names.put(label.id(), label.name());
@@ -66,20 +73,39 @@ final class GameRankingInsights {
         // Game lists skip DLCs (a DLC's runs are not replays of its base game); the longest runs list runs.
         Map<Long, List<Experience>> baseGameRuns = new LinkedHashMap<>(runsByGame);
         baseGameRuns.keySet().removeIf(parents::isDlc);
+        if (play == null) {
+            return new GameRankingsDto(
+                    mostReplayed(baseGameRuns, names, cap, InsightMath::hoursOf),
+                    longestRuns(runsByGame, names, cap, InsightMath::hoursOf),
+                    shortGems(facts, names, cap),
+                    mostDaysPlayed(userId, confirmed, parents, names, cap, null),
+                    longestPending(userId, runsByGame, parents, names, cap));
+        }
+        Set<Experience> played = Collections.newSetFromMap(new IdentityHashMap<>());
+        played.addAll(play.runs());
+        Map<Long, List<Experience>> replayedInYear = new LinkedHashMap<>(baseGameRuns);
+        replayedInYear.values().removeIf(runs -> runs.stream().noneMatch(played::contains));
+        Map<Long, List<Experience>> yearRuns = new LinkedHashMap<>();
+        runsByGame.forEach((gameId, runs) -> {
+            List<Experience> inYear = runs.stream().filter(played::contains).toList();
+            if (!inYear.isEmpty()) yearRuns.put(gameId, inYear);
+        });
         return new GameRankingsDto(
-                mostReplayed(baseGameRuns, names, cap),
-                longestRuns(runsByGame, names, cap),
+                mostReplayed(replayedInYear, names, cap, play::hoursOf),
+                longestRuns(yearRuns, names, cap, play::hoursOf),
                 shortGems(facts, names, cap),
-                mostDaysPlayed(userId, confirmed, parents, names, cap),
+                mostDaysPlayed(userId, confirmed, parents, names, cap, year),
                 longestPending(userId, runsByGame, parents, names, cap));
     }
 
+    /** Games with 2+ runs, most runs first; {@code hoursOf} gives a run's hours (all time or the year's). */
     private static List<GameRankingsDto.ReplayedGame> mostReplayed(Map<Long, List<Experience>> runsByGame,
-                                                                   Map<Long, String> names, int cap) {
+                                                                   Map<Long, String> names, int cap,
+                                                                   ToDoubleFunction<Experience> hoursOf) {
         List<GameRankingsDto.ReplayedGame> replayed = new ArrayList<>();
         runsByGame.forEach((gameId, runs) -> {
             if (runs.size() >= 2) {
-                double hours = runs.stream().mapToDouble(InsightMath::hoursOf).sum();
+                double hours = runs.stream().mapToDouble(hoursOf).sum();
                 replayed.add(new GameRankingsDto.ReplayedGame(gameId, nameOf(gameId, names), runs.size(), round1(hours)));
             }
         });
@@ -89,16 +115,18 @@ final class GameRankingInsights {
         return replayed.stream().limit(cap).toList();
     }
 
+    /** Runs by their hours ({@code hoursOf}: all time or the year's), longest first. */
     private static List<GameRankingsDto.LongRun> longestRuns(Map<Long, List<Experience>> runsByGame,
-                                                             Map<Long, String> names, int cap) {
+                                                             Map<Long, String> names, int cap,
+                                                             ToDoubleFunction<Experience> hoursOf) {
         return runsByGame.values().stream()
                 .flatMap(List::stream)
-                .filter(run -> hoursOf(run) > 0)
-                .sorted(Comparator.comparingDouble(InsightMath::hoursOf).reversed()
+                .filter(run -> hoursOf.applyAsDouble(run) > 0)
+                .sorted(Comparator.comparingDouble(hoursOf).reversed()
                         .thenComparing(Experience::getId))
                 .limit(cap)
                 .map(run -> new GameRankingsDto.LongRun(run.getId(), run.getGameId(), nameOf(run.getGameId(), names),
-                        run.getRunLabel(), round1(hoursOf(run))))
+                        run.getRunLabel(), round1(hoursOf.applyAsDouble(run))))
                 .toList();
     }
 
@@ -135,11 +163,15 @@ final class GameRankingInsights {
                 .toList();
     }
 
-    /** Distinct diary days per game; a DLC's days count for its base game, a day both were played only once. */
+    /**
+     * Distinct diary days per game (of {@code year} when given); a DLC's days count for its base game, a day both
+     * were played only once.
+     */
     private List<GameRankingsDto.DaysPlayedGame> mostDaysPlayed(Long userId, Set<Long> confirmed, GameParents parents,
-                                                                Map<Long, String> names, int cap) {
+                                                                Map<Long, String> names, int cap, Integer year) {
         Map<Long, Set<LocalDate>> daysByGame = new HashMap<>();
         for (GamePlayedDay row : diaryEntryGameRepository.findPlayedDaysByUserId(userId)) {
+            if (year != null && (row.day() == null || row.day().getYear() != year)) continue;
             Long gameId = parents.rankingIdOf(row.gameId());
             if (confirmed.contains(gameId)) {
                 daysByGame.computeIfAbsent(gameId, id -> new HashSet<>()).add(row.day());

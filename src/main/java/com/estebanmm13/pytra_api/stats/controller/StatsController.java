@@ -1,6 +1,7 @@
 package com.estebanmm13.pytra_api.stats.controller;
 
 import com.estebanmm13.pytra_api.auth.security.CurrentUserResolver;
+import com.estebanmm13.pytra_api.error.InvalidRequestException;
 import com.estebanmm13.pytra_api.stats.dto.*;
 import com.estebanmm13.pytra_api.stats.service.StatsInsightsService;
 import com.estebanmm13.pytra_api.stats.service.StatsService;
@@ -23,6 +24,9 @@ import java.util.List;
 @RequestMapping("/api/v1/stats")
 @RequiredArgsConstructor
 public class StatsController {
+
+    /** The {@code range} of {@code /activity} that asks for the last 12 months. */
+    static final String LAST_12_MONTHS = "last12";
 
     private final StatsService statsService;
     private final StatsInsightsService statsInsightsService;
@@ -64,14 +68,16 @@ public class StatsController {
         return ResponseEntity.ok(statsService.getInProgress(currentUserResolver.getCurrentUserId()));
     }
 
+    /** Hours and games per saga (all-time when year is omitted; with a year, the games played in it). */
     @GetMapping("/by-saga")
-    public ResponseEntity<List<SagaStatDto>> getBySaga() {
-        return ResponseEntity.ok(statsService.getBySaga(currentUserResolver.getCurrentUserId()));
+    public ResponseEntity<List<SagaStatDto>> getBySaga(@RequestParam(required = false) Integer year) {
+        return ResponseEntity.ok(statsService.getBySaga(currentUserResolver.getCurrentUserId(), year));
     }
 
+    /** Hours and games per genre (all-time when year is omitted; with a year, the games played in it). */
     @GetMapping("/by-genre")
-    public ResponseEntity<List<GenreStatDto>> getByGenre() {
-        return ResponseEntity.ok(statsService.getByGenre(currentUserResolver.getCurrentUserId()));
+    public ResponseEntity<List<GenreStatDto>> getByGenre(@RequestParam(required = false) Integer year) {
+        return ResponseEntity.ok(statsService.getByGenre(currentUserResolver.getCurrentUserId(), year));
     }
 
     @GetMapping("/top-rated")
@@ -92,10 +98,21 @@ public class StatsController {
         return ResponseEntity.ok(statsService.getMostPlayedOnline(currentUserResolver.getCurrentUserId(), limit));
     }
 
-    /** Diary heatmap and weekday split of a year (current year when omitted) plus all-time streaks. */
+    /**
+     * Diary heatmap and weekday split of a year (current year when omitted) plus all-time streaks;
+     * {@code range=last12} (without a year) covers the last 12 months instead.
+     */
     @GetMapping("/activity")
-    public ResponseEntity<ActivityStatsDto> getActivity(@RequestParam(required = false) Integer year) {
-        return ResponseEntity.ok(statsInsightsService.getActivity(currentUserResolver.getCurrentUserId(), year));
+    public ResponseEntity<ActivityStatsDto> getActivity(@RequestParam(required = false) Integer year,
+                                                        @RequestParam(required = false) String range) {
+        Long userId = currentUserResolver.getCurrentUserId();
+        if (range == null) {
+            return ResponseEntity.ok(statsInsightsService.getActivity(userId, year));
+        }
+        if (!LAST_12_MONTHS.equals(range) || year != null) {
+            throw new InvalidRequestException(InvalidRequestException.INVALID_STATS_RANGE);
+        }
+        return ResponseEntity.ok(statsInsightsService.getLastTwelveMonthsActivity(userId));
     }
 
     /** Hours, games, runs and ratings per platform (all-time when year is omitted) and hours per year. */
@@ -105,30 +122,32 @@ public class StatsController {
     }
 
     /**
-     * All-time top developers by hours and by average rating (developers with minRatedGames rated games);
-     * limit 0 lists every developer.
+     * Top developers by hours and by average rating (developers with minRatedGames rated games), all-time when
+     * year is omitted, else of the games played in it; limit 0 lists every developer.
      */
     @GetMapping("/by-developer")
     public ResponseEntity<DeveloperStatsDto> getByDeveloper(
             @RequestParam(defaultValue = "10") int limit,
-            @RequestParam(defaultValue = "2") int minRatedGames) {
+            @RequestParam(defaultValue = "2") int minRatedGames,
+            @RequestParam(required = false) Integer year) {
         return ResponseEntity.ok(statsInsightsService.getDevelopers(
-                currentUserResolver.getCurrentUserId(), limit, minRatedGames));
+                currentUserResolver.getCurrentUserId(), limit, minRatedGames, year));
     }
 
     /** Same as by-developer grouped by publisher (each stat's {@code developer} holds the publisher). */
     @GetMapping("/by-publisher")
     public ResponseEntity<DeveloperStatsDto> getByPublisher(
             @RequestParam(defaultValue = "10") int limit,
-            @RequestParam(defaultValue = "2") int minRatedGames) {
+            @RequestParam(defaultValue = "2") int minRatedGames,
+            @RequestParam(required = false) Integer year) {
         return ResponseEntity.ok(statsInsightsService.getPublishers(
-                currentUserResolver.getCurrentUserId(), limit, minRatedGames));
+                currentUserResolver.getCurrentUserId(), limit, minRatedGames, year));
     }
 
-    /** All-time games grouped by release decade and by release year. */
+    /** Games grouped by release decade and by release year (all-time when year is omitted; else the games played in it). */
     @GetMapping("/by-release-era")
-    public ResponseEntity<ReleaseEraStatsDto> getByReleaseEra() {
-        return ResponseEntity.ok(statsInsightsService.getReleaseEras(currentUserResolver.getCurrentUserId()));
+    public ResponseEntity<ReleaseEraStatsDto> getByReleaseEra(@RequestParam(required = false) Integer year) {
+        return ResponseEntity.ok(statsInsightsService.getReleaseEras(currentUserResolver.getCurrentUserId(), year));
     }
 
     /** Completion habits of the runs (all-time when year is omitted). */
@@ -143,16 +162,20 @@ public class StatsController {
         return ResponseEntity.ok(statsInsightsService.getRatings(currentUserResolver.getCurrentUserId(), year));
     }
 
-    /** All-time rankings of the CONFIRMED games (replays, longest runs, short gems, diary days, pending), up to limit (1-50) each. */
     /** Best rated games, one per game: every rated run and the online rating averaged. */
     @GetMapping("/top-rated-games")
     public ResponseEntity<List<TopRatedGameDto>> getTopRatedGames(@RequestParam(defaultValue = "10") int limit) {
         return ResponseEntity.ok(statsInsightsService.getTopRatedGames(currentUserResolver.getCurrentUserId(), limit));
     }
 
+    /**
+     * Rankings of the CONFIRMED games (replays, longest runs, short gems, diary days, pending), up to limit (1-50)
+     * each: all-time when year is omitted, else what was played in it (pending games do not depend on the year).
+     */
     @GetMapping("/game-rankings")
-    public ResponseEntity<GameRankingsDto> getGameRankings(@RequestParam(defaultValue = "50") int limit) {
-        return ResponseEntity.ok(statsInsightsService.getGameRankings(currentUserResolver.getCurrentUserId(), limit));
+    public ResponseEntity<GameRankingsDto> getGameRankings(@RequestParam(defaultValue = "50") int limit,
+                                                           @RequestParam(required = false) Integer year) {
+        return ResponseEntity.ok(statsInsightsService.getGameRankings(currentUserResolver.getCurrentUserId(), limit, year));
     }
 
     /** Compact per-run facts (year, platform, status, hours, days to finish) and online play years, for library filters. */

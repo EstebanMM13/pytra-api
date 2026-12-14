@@ -1,5 +1,6 @@
 package com.estebanmm13.pytra_api.stats.service;
 
+import com.estebanmm13.pytra_api.diary.repository.DiaryEntryGameRepository;
 import com.estebanmm13.pytra_api.experiences.model.Experience;
 import com.estebanmm13.pytra_api.experiences.model.ExperiencePeriod;
 import com.estebanmm13.pytra_api.experiences.repository.ExperienceRepository;
@@ -13,11 +14,14 @@ import com.estebanmm13.pytra_api.games.repository.GameRepository;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import static com.estebanmm13.pytra_api.stats.service.InsightMath.doubleOf;
 
@@ -30,13 +34,61 @@ final class InsightSources {
     private final ExperienceRepository experienceRepository;
     private final OnlinePlaytimeRepository onlinePlaytimeRepository;
     private final GameRepository gameRepository;
+    private final DiaryEntryGameRepository diaryEntryGameRepository;
+    private final Clock clock;
 
     InsightSources(ExperienceRepository experienceRepository,
                    OnlinePlaytimeRepository onlinePlaytimeRepository,
-                   GameRepository gameRepository) {
+                   GameRepository gameRepository,
+                   DiaryEntryGameRepository diaryEntryGameRepository,
+                   Clock clock) {
         this.experienceRepository = experienceRepository;
         this.onlinePlaytimeRepository = onlinePlaytimeRepository;
         this.gameRepository = gameRepository;
+        this.diaryEntryGameRepository = diaryEntryGameRepository;
+        this.clock = clock;
+    }
+
+    /** What the user played in {@code year} (validated), with the year summary's rules. */
+    YearPlay yearPlay(Long userId, int year) {
+        StatsServiceImpl.requireValidYear(year);
+        return YearPlay.of(year, experienceRepository.findAllByUserId(userId),
+                diaryEntryGameRepository.sumCountedRunHoursByDay(userId),
+                diaryEntryGameRepository.sumCountedOnlineHoursByYearAndGame(userId), LocalDate.now(clock));
+    }
+
+    /**
+     * The facts of the CONFIRMED games played in {@code play}'s year: that year's hours (runs and online, DLCs
+     * folded) and the rating of the runs ending in the year (the online rating has no year, so it is left out).
+     */
+    List<GameFacts> confirmedGameFacts(Long userId, GameParents parents, YearPlay play) {
+        Map<Long, Double> hours = parents.fold(play.hoursByGame());
+        Map<Long, BigDecimal> ratingSums = new HashMap<>();
+        Map<Long, Long> ratedCounts = new HashMap<>();
+        for (Experience run : play.runs()) {
+            if (run.getRating() != null && Objects.equals(ExperiencePeriod.yearOf(run), play.year())) {
+                ratingSums.merge(run.getGameId(), run.getRating(), BigDecimal::add);
+                ratedCounts.merge(run.getGameId(), 1L, Long::sum);
+            }
+        }
+        List<GameFacts> facts = new ArrayList<>();
+        for (GameReleaseRow game : gameRepository.findReleaseRowsByUserIdAndReviewStatus(userId, ReviewStatus.CONFIRMED)) {
+            if (parents.isDlc(game.gameId()) || !hours.containsKey(game.gameId())) {
+                continue;
+            }
+            long ratedCount = ratedCounts.getOrDefault(game.gameId(), 0L);
+            BigDecimal rating = ratedCount == 0 ? null : ratingSums.get(game.gameId())
+                    .divide(BigDecimal.valueOf(ratedCount), GAME_RATING_SCALE, RoundingMode.HALF_UP);
+            facts.add(new GameFacts(game.gameId(), game.developer(), game.publisher(), game.releaseDate(),
+                    hours.get(game.gameId()), rating, ratedCount));
+        }
+        return facts;
+    }
+
+    /** {@link #confirmedGameFacts(Long)} of all time ({@code year} null) or of {@code year}. */
+    List<GameFacts> confirmedGameFacts(Long userId, Integer year) {
+        GameParents parents = gameParents(userId);
+        return year == null ? confirmedGameFacts(userId, parents) : confirmedGameFacts(userId, parents, yearPlay(userId, year));
     }
 
     /** DLC -> base game links of the user's games (one projection query). */

@@ -8,9 +8,12 @@ import java.util.List;
  * all-time streaks. A day is a play day when its diary entry lists at least one game (a listed game always
  * has hours above 0); a day with only a note is not a play day.
  *
- * @param year     the year of {@code days}, {@code totalHours}, {@code activeDays} and {@code weekdays}
- * @param days     only the play days of the year, oldest first (missing dates had no play)
- * @param weekdays always seven rows, Monday (1) to Sunday (7), for the same year
+ * @param year     the year of {@code days}, {@code totalHours}, {@code activeDays} and {@code weekdays}; for the
+ *                 last 12 months, the current year
+ * @param days     only the play days of the period, oldest first (missing dates had no play)
+ * @param weekdays always seven rows, Monday (1) to Sunday (7), for the same period
+ * @param from     first day of the period (January 1st of the year, or the first day of the month 11 months ago)
+ * @param to       last day of the period (December 31st of the year, or today for the last 12 months)
  */
 public record ActivityStatsDto(
         int year,
@@ -19,7 +22,9 @@ public record ActivityStatsDto(
         List<Day> days,
         Streak currentStreak,
         Streak longestStreak,
-        List<Weekday> weekdays) {
+        List<Weekday> weekdays,
+        LocalDate from,
+        LocalDate to) {
 
     /** One play day: its diary hours and the number of games played. */
     public record Day(LocalDate date, double hours, long gameCount) {

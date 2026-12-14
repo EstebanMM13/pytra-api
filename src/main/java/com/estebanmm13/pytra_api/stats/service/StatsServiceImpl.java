@@ -287,16 +287,18 @@ public class StatsServiceImpl implements StatsService {
     }
 
     @Override
-    public List<SagaStatDto> getBySaga(Long userId) {
+    public List<SagaStatDto> getBySaga(Long userId, Integer year) {
         // Projection rows (game id + saga), in game id order: no entities nor genres are loaded.
         List<GameSagaRow> games = gameRepository.findSagaRowsByUserIdAndReviewStatus(userId, ReviewStatus.CONFIRMED);
         GameParents parents = GameParents.of(gameRepository, userId);
-        Map<Long, Double> hoursByGameId = hoursByGameId(userId, parents);
+        Map<Long, Double> hoursByGameId = hoursByGameId(userId, parents, year);
 
         // A DLC is part of its base game: counted once, under the base game's saga, with the DLC hours.
         Map<Long, Accumulator> bySaga = new LinkedHashMap<>();
         for (GameSagaRow game : games) {
             if (parents.isDlc(game.gameId())) continue;
+            // A year counts only the games played in it.
+            if (year != null && !hoursByGameId.containsKey(game.gameId())) continue;
             Long sagaId = game.sagaId();
             String sagaName = sagaId != null ? game.sagaName() : "Sin saga";
             Accumulator acc = bySaga.computeIfAbsent(sagaId, id -> new Accumulator(sagaName));
@@ -314,16 +316,17 @@ public class StatsServiceImpl implements StatsService {
     }
 
     @Override
-    public List<GenreStatDto> getByGenre(Long userId) {
+    public List<GenreStatDto> getByGenre(Long userId, Integer year) {
         // One projection row per (game, genre) pair, in game id order: no entities are loaded.
         List<GameGenreRow> gameGenres = gameRepository.findGenreRowsByUserIdAndReviewStatus(userId, ReviewStatus.CONFIRMED);
         GameParents parents = GameParents.of(gameRepository, userId);
-        Map<Long, Double> hoursByGameId = hoursByGameId(userId, parents);
+        Map<Long, Double> hoursByGameId = hoursByGameId(userId, parents, year);
 
         // A DLC is part of its base game: counted once, under the base game's genres, with the DLC hours.
         Map<Long, Accumulator> byGenre = new LinkedHashMap<>();
         for (GameGenreRow gameGenre : gameGenres) {
             if (parents.isDlc(gameGenre.gameId())) continue;
+            if (year != null && !hoursByGameId.containsKey(gameGenre.gameId())) continue;
             Accumulator acc = byGenre.computeIfAbsent(gameGenre.genreId(), id -> new Accumulator(gameGenre.genreName()));
             acc.count++;
             acc.hours += hoursByGameId.getOrDefault(gameGenre.gameId(), 0.0);
@@ -402,8 +405,18 @@ public class StatsServiceImpl implements StatsService {
         return result.stream().limit(clampLimit(limit)).toList();
     }
 
-    /** Run hours plus online hours per game, matching the library's totalHours, with DLC hours in their base game. */
-    private Map<Long, Double> hoursByGameId(Long userId, GameParents parents) {
+    /**
+     * Hours per game with DLC hours in their base game: all time (run plus online hours, the library's
+     * totalHours), or only the games played in {@code year} with that year's hours (see {@link YearPlay}).
+     */
+    private Map<Long, Double> hoursByGameId(Long userId, GameParents parents, Integer year) {
+        if (year != null) {
+            requireValidYear(year);
+            YearPlay play = YearPlay.of(year, experienceRepository.findAllByUserId(userId),
+                    diaryEntryGameRepository.sumCountedRunHoursByDay(userId),
+                    diaryEntryGameRepository.sumCountedOnlineHoursByYearAndGame(userId), LocalDate.now(clock));
+            return parents.fold(play.hoursByGame());
+        }
         Map<Long, Double> map = new HashMap<>();
         for (Object[] row : experienceRepository.sumHoursGroupedByGameId(userId)) {
             map.merge((Long) row[0], (Double) row[1], Double::sum);

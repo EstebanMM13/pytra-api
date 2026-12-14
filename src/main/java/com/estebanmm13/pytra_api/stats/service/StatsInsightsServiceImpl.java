@@ -72,7 +72,8 @@ public class StatsInsightsServiceImpl implements StatsInsightsService {
         this.experienceRepository = experienceRepository;
         this.onlinePlaytimeRepository = onlinePlaytimeRepository;
         this.clock = clock;
-        InsightSources sources = new InsightSources(experienceRepository, onlinePlaytimeRepository, gameRepository);
+        InsightSources sources = new InsightSources(experienceRepository, onlinePlaytimeRepository, gameRepository,
+                diaryEntryGameRepository, clock);
         this.platformInsights = new PlatformInsights(diaryEntryGameRepository, experienceRepository, onlinePlaytimeRepository, clock);
         this.studioInsights = new StudioInsights(sources);
         this.completionInsights = new CompletionInsights(sources, gameRepository);
@@ -86,9 +87,20 @@ public class StatsInsightsServiceImpl implements StatsInsightsService {
         LocalDate today = LocalDate.now(clock);
         int effectiveYear = year != null ? year : today.getYear();
         StatsServiceImpl.requireValidYear(effectiveYear);
+        return activity(userId, effectiveYear, LocalDate.of(effectiveYear, 1, 1),
+                LocalDate.of(effectiveYear, 12, 31), today);
+    }
 
-        List<DiaryDayTotals> rows = diaryEntryGameRepository.sumHoursByDay(
-                userId, LocalDate.of(effectiveYear, 1, 1), LocalDate.of(effectiveYear, 12, 31));
+    @Override
+    @Transactional(readOnly = true)
+    public ActivityStatsDto getLastTwelveMonthsActivity(Long userId) {
+        LocalDate today = LocalDate.now(clock);
+        return activity(userId, today.getYear(), today.withDayOfMonth(1).minusMonths(11), today, today);
+    }
+
+    /** Diary activity from {@code from} to {@code to} (both included), reported as {@code year}. */
+    private ActivityStatsDto activity(Long userId, int year, LocalDate from, LocalDate to, LocalDate today) {
+        List<DiaryDayTotals> rows = diaryEntryGameRepository.sumHoursByDay(userId, from, to);
 
         BigDecimal totalHours = BigDecimal.ZERO;
         long[] daysByWeekday = new long[7];
@@ -114,13 +126,15 @@ public class StatsInsightsServiceImpl implements StatsInsightsService {
 
         List<LocalDate> playedDates = diaryEntryGameRepository.findPlayedDates(userId);
         return new ActivityStatsDto(
-                effectiveYear,
+                year,
                 totalHours.doubleValue(),
                 days.size(),
                 days,
                 ActivityStreaks.current(playedDates, today),
                 ActivityStreaks.longest(playedDates),
-                weekdays);
+                weekdays,
+                from,
+                to);
     }
 
     @Override
@@ -131,20 +145,20 @@ public class StatsInsightsServiceImpl implements StatsInsightsService {
 
     @Override
     @Transactional(readOnly = true)
-    public DeveloperStatsDto getDevelopers(Long userId, int limit, int minRatedGames) {
-        return studioInsights.developers(userId, limit, minRatedGames);
+    public DeveloperStatsDto getDevelopers(Long userId, int limit, int minRatedGames, Integer year) {
+        return studioInsights.developers(userId, limit, minRatedGames, year);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public DeveloperStatsDto getPublishers(Long userId, int limit, int minRatedGames) {
-        return studioInsights.publishers(userId, limit, minRatedGames);
+    public DeveloperStatsDto getPublishers(Long userId, int limit, int minRatedGames, Integer year) {
+        return studioInsights.publishers(userId, limit, minRatedGames, year);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public ReleaseEraStatsDto getReleaseEras(Long userId) {
-        return studioInsights.releaseEras(userId);
+    public ReleaseEraStatsDto getReleaseEras(Long userId, Integer year) {
+        return studioInsights.releaseEras(userId, year);
     }
 
     @Override
@@ -204,8 +218,8 @@ public class StatsInsightsServiceImpl implements StatsInsightsService {
 
     @Override
     @Transactional(readOnly = true)
-    public GameRankingsDto getGameRankings(Long userId, int limit) {
-        return gameRankingInsights.rankings(userId, limit);
+    public GameRankingsDto getGameRankings(Long userId, int limit, Integer year) {
+        return gameRankingInsights.rankings(userId, limit, year);
     }
 
     @Override

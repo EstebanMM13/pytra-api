@@ -11,8 +11,19 @@ public interface StatsService {
     YearSummaryDto getYearSummary(Long userId, int year);
     YearNoteDto upsertYearNote(Long userId, int year, YearNoteRequestDto request);
     List<InProgressExperienceDto> getInProgress(Long userId);
-    List<SagaStatDto> getBySaga(Long userId);
-    List<GenreStatDto> getByGenre(Long userId);
+    /** Hours and games per saga: all time, or of {@code year} (the games played in it, with that year's hours). */
+    List<SagaStatDto> getBySaga(Long userId, Integer year);
+
+    /** Hours and games per genre: all time, or of {@code year} (the games played in it, with that year's hours). */
+    List<GenreStatDto> getByGenre(Long userId, Integer year);
+
+    default List<SagaStatDto> getBySaga(Long userId) {
+        return getBySaga(userId, null);
+    }
+
+    default List<GenreStatDto> getByGenre(Long userId) {
+        return getByGenre(userId, null);
+    }
     List<TopRatedExperienceDto> getTopRated(Long userId, int limit);
     List<MostPlayedGameDto> getMostPlayedSingleplayer(Long userId, int limit);
     List<MostPlayedGameDto> getMostPlayedOnline(Long userId, int limit);

@@ -18,23 +18,23 @@ final class StudioInsights {
         this.sources = sources;
     }
 
-    DeveloperStatsDto developers(Long userId, int limit, int minRatedGames) {
-        return studios(userId, limit, minRatedGames, GameFacts::developer);
+    DeveloperStatsDto developers(Long userId, int limit, int minRatedGames, Integer year) {
+        return studios(sources.confirmedGameFacts(userId, year), limit, minRatedGames, GameFacts::developer);
     }
 
-    DeveloperStatsDto publishers(Long userId, int limit, int minRatedGames) {
-        return studios(userId, limit, minRatedGames, GameFacts::publisher);
+    DeveloperStatsDto publishers(Long userId, int limit, int minRatedGames, Integer year) {
+        return studios(sources.confirmedGameFacts(userId, year), limit, minRatedGames, GameFacts::publisher);
     }
 
     /** Studios (developers or publishers, by {@code studioOf}) ranked by hours and by rating. */
-    private DeveloperStatsDto studios(Long userId, int limit, int minRatedGames, Function<GameFacts, String> studioOf) {
+    private DeveloperStatsDto studios(List<GameFacts> games, int limit, int minRatedGames, Function<GameFacts, String> studioOf) {
         // 0 (or less) lists every studio: the studios page shows them all.
         int max = limit <= 0 ? Integer.MAX_VALUE : clampLimit(limit);
         int threshold = Math.max(minRatedGames, 1);
 
         // Grouping key: trimmed, lower-cased name; the label is the first spelling met (games in id order).
         Map<String, GroupAccumulator> byStudio = new LinkedHashMap<>();
-        for (GameFacts game : sources.confirmedGameFacts(userId)) {
+        for (GameFacts game : games) {
             String name = studioOf.apply(game);
             String studio = name != null ? name.trim() : "";
             if (studio.isEmpty()) {
@@ -66,25 +66,26 @@ final class StudioInsights {
         return new DeveloperStatsDto(threshold, topByHours, topByRating);
     }
 
-    ReleaseEraStatsDto releaseEras(Long userId) {
+    /** Games per release decade and year: all time, or the games played in {@code year}. */
+    ReleaseEraStatsDto releaseEras(Long userId, Integer year) {
         SortedMap<Integer, GroupAccumulator> byDecade = new TreeMap<>();
         SortedMap<Integer, GroupAccumulator> byYear = new TreeMap<>();
         long undated = 0;
-        for (GameFacts game : sources.confirmedGameFacts(userId)) {
+        for (GameFacts game : sources.confirmedGameFacts(userId, year)) {
             if (game.releaseDate() == null) {
                 undated++;
                 continue;
             }
-            int year = game.releaseDate().getYear();
-            byYear.computeIfAbsent(year, y -> new GroupAccumulator(null)).add(game);
-            byDecade.computeIfAbsent(Math.floorDiv(year, 10) * 10, d -> new GroupAccumulator(null)).add(game);
+            int released = game.releaseDate().getYear();
+            byYear.computeIfAbsent(released, y -> new GroupAccumulator(null)).add(game);
+            byDecade.computeIfAbsent(Math.floorDiv(released, 10) * 10, d -> new GroupAccumulator(null)).add(game);
         }
 
         List<ReleaseEraStatsDto.DecadeStat> decades = new ArrayList<>();
         byDecade.forEach((decade, acc) -> decades.add(new ReleaseEraStatsDto.DecadeStat(decade, acc.gameCount,
                 StatsMath.round2(acc.hours), acc.ratings.size(), StatsMath.averageRating(acc.ratings))));
         List<ReleaseEraStatsDto.YearStat> years = new ArrayList<>();
-        byYear.forEach((year, acc) -> years.add(new ReleaseEraStatsDto.YearStat(year, acc.gameCount,
+        byYear.forEach((released, acc) -> years.add(new ReleaseEraStatsDto.YearStat(released, acc.gameCount,
                 StatsMath.round2(acc.hours), acc.ratings.size(), StatsMath.averageRating(acc.ratings))));
         return new ReleaseEraStatsDto(decades, years, undated);
     }
