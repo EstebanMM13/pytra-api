@@ -1,5 +1,7 @@
-# pg_dump must be the same major version as the server (Postgres 18) or newer.
-FROM postgres:18-alpine
+# Keep the full version at or above the server's (backup.sh warns when it falls behind): since 18.7 the
+# server stores an internal column option (pg_attver) that an older pg_dump writes into dumps and an
+# older Postgres then refuses to restore.
+FROM postgres:18.7-alpine
 
 # su-exec runs the throwaway restore-check cluster as the postgres user.
 RUN apk add --no-cache aws-cli su-exec

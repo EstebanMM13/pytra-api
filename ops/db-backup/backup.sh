@@ -11,6 +11,14 @@ KEEP_BACKUPS="${KEEP_BACKUPS:-30}"
 name="pytra-$(date -u +%Y-%m-%dT%H%M%SZ).dump"
 file="/tmp/$name"
 
+# Only a warning: a newer server minor rarely matters, and the restore check catches it when it does.
+server_version="$(psql "$DATABASE_URL" -tAc "SELECT current_setting('server_version_num')::int" || true)"
+client_version="$(pg_dump --version | sed -E 's/^[^0-9]*([0-9]+)\.([0-9]+).*$/\1 \2/' | awk '{print $1 * 10000 + $2}')"
+if [ "${server_version:-0}" -gt "${client_version:-0}" ] 2>/dev/null; then
+    echo "WARNING: the server (version $server_version) is newer than pg_dump ($client_version):" \
+        "update the postgres image in ops/db-backup/Dockerfile and redeploy pytra-db-backup" >&2
+fi
+
 # Read before dumping, so a deploy that migrates the source during the check cannot reject a good dump.
 flyway_version="$(verify-restore.sh --flyway-version "$DATABASE_URL")"
 pg_dump --format=custom --file="$file" "$DATABASE_URL"
