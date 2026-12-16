@@ -27,6 +27,7 @@ import com.estebanmm13.pytra_api.games.model.Game;
 import com.estebanmm13.pytra_api.games.model.GameCategory;
 import com.estebanmm13.pytra_api.games.repository.GamePlatformLinkRepository;
 import com.estebanmm13.pytra_api.games.repository.GameRepository;
+import com.estebanmm13.pytra_api.platformsync.SyncedDlcRunFinder;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -80,6 +81,7 @@ public class DiaryServiceImpl implements DiaryService {
     private final ExperienceService experienceService;
     private final OnlinePlaytimeService onlinePlaytimeService;
     private final PlatformRepository platformRepository;
+    private final SyncedDlcRunFinder syncedDlcRunFinder;
 
     /**
      * Where a line's hours were added: a run, or the online playtime ({@code experienceId == null}), on
@@ -207,7 +209,8 @@ public class DiaryServiceImpl implements DiaryService {
             // A line counted before the game was linked keeps counting: the link absorbed those hours
             // (max on confirm, then only later deltas), so giving them back would lose them.
             Set<String> covered = coverage.get(game.getGameId());
-            if (covered != null && (oldLine == null || !oldLine.isCountsHours())) {
+            if (covered != null && (oldLine == null || !oldLine.isCountsHours())
+                    && !takesSyncedHours(owned, requested, oldLines, userId)) {
                 resolved.add(resolveLinked(owned, game, oldLine, covered, i, userId, runErrors, platformErrors));
                 continue;
             }
@@ -239,6 +242,26 @@ public class DiaryServiceImpl implements DiaryService {
             throw new InvalidRequestException(code, platformErrors);
         }
         return resolved;
+    }
+
+    /**
+     * True when the request moves synced hours between a base game and its DLC: the day's auto line of the
+     * other one is dropped or lowered. Those hours leave that game, so this line has to count them.
+     */
+    private boolean takesSyncedHours(Game owned, List<DiaryGameRequestDto> requested,
+                                     Map<Long, DiaryEntryGame> oldLines, Long userId) {
+        return oldLines.values().stream()
+                .filter(old -> old.isAutoSynced() && !old.getGameId().equals(owned.getId()))
+                .filter(old -> requested.stream()
+                        .filter(game -> game.getGameId().equals(old.getGameId()))
+                        .allMatch(game -> game.getHours().compareTo(old.getHours()) < 0))
+                .anyMatch(old -> isBaseGameOf(old.getGameId(), owned)
+                        || gameRepository.findByIdAndUserId(old.getGameId(), userId)
+                        .filter(other -> isBaseGameOf(owned.getId(), other)).isPresent());
+    }
+
+    private static boolean isBaseGameOf(Long baseGameId, Game dlc) {
+        return dlc.getParentGame() != null && baseGameId.equals(dlc.getParentGame().getId());
     }
 
     /**
@@ -279,7 +302,10 @@ public class DiaryServiceImpl implements DiaryService {
         return platform.getLegacyCode() != null && covered.contains(platform.getLegacyCode().toUpperCase());
     }
 
-    /** Synced games of the user with the seeded platform codes their links cover (possibly none). */
+    /**
+     * Synced games of the user with the seeded platform codes their links cover (possibly none), and the DLCs
+     * whose hours the sync counts through their base game.
+     */
     private Map<Long, Set<String>> syncCoverage(Long userId) {
         List<GamePlatformLink> links =
                 gamePlatformLinkRepository.findAllByUserIdAndPlatformInWithGame(userId, SYNCED_PLATFORMS);
@@ -290,6 +316,10 @@ public class DiaryServiceImpl implements DiaryService {
         for (GamePlatformLink link : links) {
             coverage.computeIfAbsent(link.getGame().getId(), id -> new HashSet<>())
                     .addAll(SyncedOnlineHours.coveredLegacyCodes(link.getPlatform()));
+        }
+        for (SyncedDlcRunFinder.DlcLink dlc : syncedDlcRunFinder.findAll(userId, links)) {
+            coverage.computeIfAbsent(dlc.dlcGameId(), id -> new HashSet<>())
+                    .addAll(SyncedOnlineHours.coveredLegacyCodes(dlc.link().getPlatform()));
         }
         return coverage;
     }
@@ -303,13 +333,10 @@ public class DiaryServiceImpl implements DiaryService {
         }
         Map<Long, Set<SyncedOnlineHours.Source>> sources = new TreeMap<>();
         for (GamePlatformLink link : links) {
-            Long gameId = link.getGame().getId();
-            Set<SyncedOnlineHours.Source> gameSources =
-                    sources.computeIfAbsent(gameId, id -> EnumSet.noneOf(SyncedOnlineHours.Source.class));
-            SyncedOnlineHours.Source source = SyncedOnlineHours.sourceOf(link.getPlatform());
-            if (source != null) {
-                gameSources.add(source);
-            }
+            addSource(sources, link.getGame().getId(), link);
+        }
+        for (SyncedDlcRunFinder.DlcLink dlc : syncedDlcRunFinder.findAll(userId, links)) {
+            addSource(sources, dlc.dlcGameId(), dlc.link());
         }
         List<Platform> catalog = platformRepository.findAll();
         List<DiaryLinkedGameDto> result = new ArrayList<>();
@@ -325,6 +352,15 @@ public class DiaryServiceImpl implements DiaryService {
             result.add(new DiaryLinkedGameDto(gameId, gameSources.stream().map(Enum::name).toList(), covered));
         });
         return result;
+    }
+
+    private static void addSource(Map<Long, Set<SyncedOnlineHours.Source>> sources, Long gameId, GamePlatformLink link) {
+        Set<SyncedOnlineHours.Source> gameSources =
+                sources.computeIfAbsent(gameId, id -> EnumSet.noneOf(SyncedOnlineHours.Source.class));
+        SyncedOnlineHours.Source source = SyncedOnlineHours.sourceOf(link.getPlatform());
+        if (source != null) {
+            gameSources.add(source);
+        }
     }
 
     /**

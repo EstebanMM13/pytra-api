@@ -14,6 +14,7 @@ import com.estebanmm13.pytra_api.games.model.GameCategory;
 import com.estebanmm13.pytra_api.games.model.GamePlatformLink;
 import com.estebanmm13.pytra_api.games.model.ReviewStatus;
 import com.estebanmm13.pytra_api.games.repository.GamePlatformLinkRepository;
+import com.estebanmm13.pytra_api.games.repository.GameRepository;
 import com.estebanmm13.pytra_api.platforms.model.Platform;
 import com.estebanmm13.pytra_api.platforms.service.PlatformService;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,6 +51,7 @@ class ExternalPlaytimeWriterTest {
     private final HybridPlaytimeReconciler hybridPlaytimeReconciler =
             new HybridPlaytimeReconciler(experienceRepository, onlinePlaytimeRepository, gamePlatformLinkRepository,
                     platformService);
+    private final GameRepository gameRepository = mock(GameRepository.class);
     private final SyncedPlayRecorder syncedPlayRecorder = mock(SyncedPlayRecorder.class);
     private static final ZoneId UTC = ZoneId.of("UTC");
     private static final ZoneId MADRID = ZoneId.of("Europe/Madrid");
@@ -57,7 +59,7 @@ class ExternalPlaytimeWriterTest {
     // App zone = server zone here, so the play day is now.toLocalDate() in the recording tests.
     private final ExternalPlaytimeWriter writer = new ExternalPlaytimeWriter(
             experienceRepository, onlinePlaytimeRepository, platformService, hybridPlaytimeReconciler, syncedPlayRecorder,
-            AppTimeZone.of(ZoneId.systemDefault()));
+            AppTimeZone.of(ZoneId.systemDefault()), new SyncedDlcRunFinder(experienceRepository, gameRepository));
 
     @BeforeEach
     void setUp() {
@@ -197,6 +199,29 @@ class ExternalPlaytimeWriterTest {
         assertThat(updated).isFalse();
         assertThat(link.getLastSyncedPlaytimeMinutes()).isEqualTo(60L);
         verify(experienceRepository, never()).save(any());
+    }
+
+    @Test
+    void deltaGoesToTheDlcRunWhenTheBaseGameIsFinished() {
+        Game game = game(GameCategory.SINGLEPLAYER, ReviewStatus.CONFIRMED);
+        GamePlatformLink link = link(game, ExternalPlatform.PSN_PS5, 60);
+        Experience finished = ps5Run(100L, GAME_ID, "Run 1", ExperienceStatus.COMPLETADO, 30.0);
+        link.setExperienceId(100L);
+        Experience dlc = ps5Run(200L, 20L, "Run 1", ExperienceStatus.EN_CURSO, 1.0);
+        when(experienceRepository.findByIdAndUserId(100L, USER_ID)).thenReturn(Optional.of(finished));
+        when(experienceRepository.findAllByGameIdAndUserId(GAME_ID, USER_ID)).thenReturn(List.of(finished));
+        when(experienceRepository.findUnlinkedDlcRuns(USER_ID, GAME_ID, ExternalPlatform.PSN_PS5)).thenReturn(List.of(dlc));
+        LocalDateTime now = LocalDateTime.of(2026, 12, 17, 22, 0);
+
+        boolean updated = writer.applySyncedTotal(link, 180, now);
+
+        assertThat(updated).isTrue();
+        assertThat(dlc.getHours()).isEqualTo(3.0);
+        assertThat(finished.getHours()).isEqualTo(30.0);
+        assertThat(link.getExperienceId()).isEqualTo(100L);
+        assertThat(link.getLastSyncedPlaytimeMinutes()).isEqualTo(180L);
+        verify(experienceRepository).save(dlc);
+        verify(syncedPlayRecorder).record(USER_ID, 20L, 200L, now.toLocalDate(), 120);
     }
 
     @Test
@@ -426,7 +451,7 @@ class ExternalPlaytimeWriterTest {
                 .withZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime();
         ExternalPlaytimeWriter madridWriter = new ExternalPlaytimeWriter(experienceRepository,
                 onlinePlaytimeRepository, platformService, hybridPlaytimeReconciler, syncedPlayRecorder,
-                AppTimeZone.of(MADRID));
+                AppTimeZone.of(MADRID), new SyncedDlcRunFinder(experienceRepository, gameRepository));
 
         madridWriter.applySyncedTotal(link, 750, now);
 
@@ -623,5 +648,10 @@ class ExternalPlaytimeWriterTest {
                 .lastSyncedPlaytimeMinutes(minutes)
                 .lastSyncedAt(LocalDateTime.now())
                 .build();
+    }
+
+    private static Experience ps5Run(Long id, Long gameId, String label, ExperienceStatus status, double hours) {
+        return Experience.builder().id(id).userId(USER_ID).gameId(gameId).runLabel(label).status(status).hours(hours)
+                .platform(Platform.builder().id(3L).name("PS5").legacyCode("PS5").build()).build();
     }
 }

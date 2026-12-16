@@ -23,6 +23,8 @@ import com.estebanmm13.pytra_api.games.repository.GamePlatformLinkRepository;
 import com.estebanmm13.pytra_api.games.repository.GameRepository;
 import com.estebanmm13.pytra_api.platforms.model.Platform;
 import com.estebanmm13.pytra_api.platforms.repository.PlatformRepository;
+import com.estebanmm13.pytra_api.games.model.ReviewStatus;
+import com.estebanmm13.pytra_api.platformsync.SyncedDlcRunFinder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -49,6 +51,7 @@ class DiaryServiceImplTest {
 
     private static final Long USER_ID = 7L;
     private static final Long GAME_ID = 3L;
+    private static final Long DLC_ID = 4L;
     private static final Long RUN_A = 11L;
     private static final Long RUN_B = 12L;
     private static final LocalDate DAY = LocalDate.of(2026, 10, 20);
@@ -63,7 +66,7 @@ class DiaryServiceImplTest {
     private final PlatformRepository platformRepository = mock(PlatformRepository.class);
     private final DiaryServiceImpl service = new DiaryServiceImpl(diaryEntryRepository, diaryEntryGameRepository,
             gameRepository, experienceRepository, gamePlatformLinkRepository, experienceService, onlinePlaytimeService,
-            platformRepository);
+            platformRepository, new SyncedDlcRunFinder(experienceRepository, gameRepository));
 
     @BeforeEach
     void setUp() {
@@ -717,6 +720,45 @@ class DiaryServiceImplTest {
     }
 
     @Test
+    void aDlcLineIsOnlyRecordedWhileTheSyncCountsTheDlcHours() {
+        Game dlc = syncedDlc();
+
+        DiaryDayResponseDto day = service.saveDay(DAY, day(gameOf(DLC_ID, "2")), USER_ID).orElseThrow();
+
+        assertThat(day.games()).singleElement().satisfies(line -> {
+            assertThat(line.gameId()).isEqualTo(dlc.getId());
+            assertThat(line.countsHours()).isFalse();
+        });
+        verifyNoInteractions(experienceService);
+        assertThat(service.findLinkedGames(USER_ID)).extracting(DiaryLinkedGameDto::gameId)
+                .containsExactly(GAME_ID, DLC_ID);
+    }
+
+    @Test
+    void movingTheBaseGamesAutoLineToTheDlcStillMovesItsHours() {
+        syncedDlc();
+        existingDay(autoLine(RUN_A, "2"));
+
+        service.saveDay(DAY, day(gameOf(DLC_ID, "2")), USER_ID);
+
+        verify(experienceService).addHours(RUN_A, new BigDecimal("-2"), USER_ID);
+        verify(experienceService).addHours(RUN_B, new BigDecimal("2"), USER_ID);
+    }
+
+    @Test
+    void movingTheDlcsAutoLineToTheBaseGameMovesItsHours() {
+        syncedDlc();
+        DiaryEntryGame auto = autoLine(RUN_B, "2");
+        auto.setGameId(DLC_ID);
+        existingDay(auto);
+
+        service.saveDay(DAY, day(game(RUN_A, "2")), USER_ID);
+
+        verify(experienceService).addHours(RUN_B, new BigDecimal("-2"), USER_ID);
+        verify(experienceService).addHours(RUN_A, new BigDecimal("2"), USER_ID);
+    }
+
+    @Test
     void linkedGamesTellTheSourcesAndTheCatalogPlatformsTheyCover() {
         linked(ExternalPlatform.PSN_PS5);
 
@@ -740,6 +782,39 @@ class DiaryServiceImplTest {
         game.setCategory(category);
         when(gameRepository.findByIdAndUserId(GAME_ID, USER_ID)).thenReturn(Optional.of(game));
         when(gameRepository.findAllById(any())).thenReturn(List.of(game));
+        return game;
+    }
+
+    /** A finished base game linked to PS5 (RUN_A) whose DLC is being played there (RUN_B). */
+    private Game syncedDlc() {
+        Game base = ownedGame(GameCategory.SINGLEPLAYER);
+        base.setReviewStatus(ReviewStatus.CONFIRMED);
+        Game dlc = new Game();
+        dlc.setId(DLC_ID);
+        dlc.setUserId(USER_ID);
+        dlc.setName("Hades DLC");
+        dlc.setCategory(GameCategory.SINGLEPLAYER);
+        dlc.setParentGame(base);
+        when(gameRepository.findByIdAndUserId(DLC_ID, USER_ID)).thenReturn(Optional.of(dlc));
+        when(gameRepository.findAllById(any())).thenReturn(List.of(base, dlc));
+        when(gameRepository.findBaseGameIdsByUserId(USER_ID)).thenReturn(Set.of(GAME_ID));
+        GamePlatformLink link = GamePlatformLink.builder().userId(USER_ID).game(base).platform(ExternalPlatform.PSN_PS5)
+                .externalId("x").lastSyncedPlaytimeMinutes(0L).build();
+        when(gamePlatformLinkRepository.findAllByUserIdAndPlatformInWithGame(eq(USER_ID), any())).thenReturn(List.of(link));
+        Experience finished = run(RUN_A, ExperienceStatus.COMPLETADO);
+        finished.setPlatform(catalogPlatform(PS5, "PS5"));
+        runs(finished);
+        Experience playing = run(RUN_B, ExperienceStatus.EN_CURSO);
+        playing.setGameId(DLC_ID);
+        playing.setPlatform(catalogPlatform(PS5, "PS5"));
+        when(experienceRepository.findAllByGameIdAndUserId(DLC_ID, USER_ID)).thenReturn(List.of(playing));
+        when(experienceRepository.findUnlinkedDlcRuns(USER_ID, GAME_ID, ExternalPlatform.PSN_PS5)).thenReturn(List.of(playing));
+        return dlc;
+    }
+
+    private static DiaryGameRequestDto gameOf(Long gameId, String hours) {
+        DiaryGameRequestDto game = game(null, hours);
+        game.setGameId(gameId);
         return game;
     }
 

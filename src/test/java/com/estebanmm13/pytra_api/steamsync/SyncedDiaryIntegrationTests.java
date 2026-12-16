@@ -304,6 +304,8 @@ class SyncedDiaryIntegrationTests extends AbstractIntegrationTest {
     @Test
     void movingASyncedBaseGameLineToItsDlcMovesItsHoursToTheDlcRun() throws Exception {
         Long baseId = createGame("Elden Ring", "SINGLEPLAYER");
+        // Both are being played, so the sync cannot tell them apart and keeps to the base game.
+        createExperienceVia(aliceAuth, baseId, run("Run 1", "EN_CURSO", null, 10.0, null, null, null, ""));
         library(new SteamOwnedGame(1245620, "Elden Ring", 300));
         sync(); // Linked by name: its 5h are only the baseline.
         Long dlcId = createGameVia(aliceAuth, "Shadow of the Erdtree", ", \"parentGameId\": " + baseId);
@@ -334,6 +336,45 @@ class SyncedDiaryIntegrationTests extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.games[?(@.gameId == " + baseId + ")].autoSynced").value(true));
         assertThat(runHours(baseRun.getId())).isEqualTo(baseHours - 1.5);
         assertThat(runHours(dlcRun)).isEqualTo(3.0);
+    }
+
+    @Test
+    void playOfAFinishedGameGoesToItsDlcBeingPlayed() throws Exception {
+        Long baseId = createGame("Silksong", "SINGLEPLAYER");
+        library(new SteamOwnedGame(1030300, "Silksong", 300));
+        sync(); // Linked by name: its 5h are only the baseline.
+        Long finished = createExperienceVia(aliceAuth, baseId,
+                run("Run 1", "COMPLETADO", null, 30.0, null, null, null, ""));
+        library(new SteamOwnedGame(1030300, "Silksong", 360));
+        sync(); // No DLC yet: 1h on an imported run of the base game.
+        Long dlcId = createGameVia(aliceAuth, "Sea of Sorrow", ", \"parentGameId\": " + baseId);
+        Long dlcRun = createExperienceVia(aliceAuth, dlcId, run("Run 1", "EN_CURSO", null, 1.0, null, null, null, ""));
+
+        // The user moves that hour to the DLC, which leaves the imported run empty.
+        performAs(aliceAuth, put("/api/v1/diary/{date}", today),
+                "{\"games\": [{\"gameId\": " + dlcId + ", \"hours\": 1, \"note\": null}]}")
+                .andExpect(status().isOk());
+        assertThat(runHours(dlcRun)).isEqualTo(2.0);
+
+        library(new SteamOwnedGame(1030300, "Silksong", 480));
+        sync();
+
+        assertThat(runHours(dlcRun)).isEqualTo(4.0);
+        // The empty imported run is gone and no other was created.
+        assertThat(experienceRepository.findAllByGameIdAndUserId(baseId, alice.getId()))
+                .extracting(Experience::getId, Experience::getHours)
+                .containsExactly(org.assertj.core.api.Assertions.tuple(finished, 30.0));
+
+        // With the day cleared, the next play is dated on the DLC.
+        performAs(aliceAuth, delete("/api/v1/diary/{date}", today)).andExpect(status().isNoContent());
+        library(new SteamOwnedGame(1030300, "Silksong", 510));
+        sync();
+        performAs(aliceAuth, get("/api/v1/diary/{date}", today))
+                .andExpect(jsonPath("$.games.length()").value(1))
+                .andExpect(jsonPath("$.games[0].gameId").value(dlcId))
+                .andExpect(jsonPath("$.games[0].experienceId").value(dlcRun))
+                .andExpect(jsonPath("$.games[0].hours").value(0.5))
+                .andExpect(jsonPath("$.games[0].autoSynced").value(true));
     }
 
     // ---- Helpers -------------------------------------------------------------------------

@@ -15,6 +15,7 @@ import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 @Repository
 public interface GameRepository extends JpaRepository<Game, Long> {
@@ -109,5 +110,9 @@ public interface GameRepository extends JpaRepository<Game, Long> {
 
     /** True when some game (a DLC) has this game as its base game. */
     boolean existsByParentGameId(Long parentGameId);
+
+    /** Ids of the user's games that have at least one DLC. */
+    @Query("SELECT DISTINCT g.parentGame.id FROM Game g WHERE g.userId = :userId AND g.parentGame IS NOT NULL")
+    Set<Long> findBaseGameIdsByUserId(@Param("userId") Long userId);
 
 }

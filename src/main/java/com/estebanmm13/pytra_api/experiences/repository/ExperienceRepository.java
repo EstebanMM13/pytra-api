@@ -2,6 +2,7 @@ package com.estebanmm13.pytra_api.experiences.repository;
 
 import com.estebanmm13.pytra_api.experiences.model.Experience;
 import com.estebanmm13.pytra_api.experiences.model.ExperienceStatus;
+import com.estebanmm13.pytra_api.games.model.ExternalPlatform;
 import com.estebanmm13.pytra_api.stats.dto.RunListItemDto;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -21,6 +22,17 @@ public interface ExperienceRepository extends JpaRepository<Experience, Long> {
     List<Experience> findAllByGameIdAndUserId(Long gameId, Long userId);
     @EntityGraph(attributePaths = "platform")
     Optional<Experience> findByIdAndUserId(Long id, Long userId);
+
+    /** The runs of a base game's library DLCs, without the DLCs that have a link of their own on {@code platform}. */
+    @EntityGraph(attributePaths = "platform")
+    @Query("""
+            SELECT e FROM Experience e JOIN Game g ON g.id = e.gameId
+            WHERE e.userId = :userId AND g.userId = :userId AND g.parentGame.id = :baseGameId
+              AND g.reviewStatus = com.estebanmm13.pytra_api.games.model.ReviewStatus.CONFIRMED
+              AND NOT EXISTS (SELECT l.id FROM GamePlatformLink l WHERE l.game.id = g.id AND l.platform = :platform)
+            """)
+    List<Experience> findUnlinkedDlcRuns(@Param("userId") Long userId, @Param("baseGameId") Long baseGameId,
+                                         @Param("platform") ExternalPlatform platform);
     /**
      * Every all-time aggregate of the stats summary in one round trip. SUM(CASE ...) of an empty set is null,
      * hence the COALESCE; the rating sum stays null when no run is rated (same as a plain SUM).

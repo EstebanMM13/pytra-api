@@ -124,6 +124,34 @@ class ImportedRunMergerTest {
     }
 
     @Test
+    void emptyImportedRunOfAGameWithADlcIsRemoved() {
+        manual.setStatus(ExperienceStatus.COMPLETADO);
+        imported.setHours(0.003); // What rounding the moved diary line to 2 decimals leaves behind.
+        when(gameRepository.existsByParentGameId(GAME_ID)).thenReturn(true);
+
+        merger.mergeAll(USER_ID);
+
+        assertThat(runs).containsExactly(manual);
+        assertThat(link.getExperienceId()).isNull();
+        verify(experienceService, never()).addHours(anyLong(), any(), any());
+    }
+
+    @Test
+    void importedRunWithoutADlcOrWithHoursOrDiaryLinesIsNotRemoved() {
+        assertNoMerge(() -> {
+            manual.setStatus(ExperienceStatus.COMPLETADO);
+            imported.setHours(0.0);
+        });
+        when(gameRepository.existsByParentGameId(GAME_ID)).thenReturn(true);
+        assertNoMerge(() -> manual.setStatus(ExperienceStatus.COMPLETADO));
+        when(diaryEntryGameRepository.existsByExperienceId(IMPORTED_RUN_ID)).thenReturn(true);
+        assertNoMerge(() -> {
+            manual.setStatus(ExperienceStatus.COMPLETADO);
+            imported.setHours(0.0);
+        });
+    }
+
+    @Test
     void onlyConfirmedSingleplayerGamesAreHealed() {
         assertNoMerge(() -> game.setCategory(GameCategory.HYBRID));
         assertNoMerge(() -> game.setReviewStatus(ReviewStatus.PENDING_REVIEW));

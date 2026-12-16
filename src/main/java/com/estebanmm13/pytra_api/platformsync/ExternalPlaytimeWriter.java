@@ -41,7 +41,8 @@ import java.util.Optional;
  *   <li>SINGLEPLAYER: each link keeps ONE "canonical" Experience up to date
  *       (GamePlatformLink.experienceId). When the game already has exactly one in-progress run on the
  *       link's platform, that run is adopted; otherwise a separate run is created, labelled, noted and
- *       placed on the catalog platform given by {@link ImportedRunSource}.</li>
+ *       placed on the catalog platform given by {@link ImportedRunSource}. Play reported while only a DLC of
+ *       the game is being played goes to the DLC's run instead ({@link SyncedDlcRunFinder}).</li>
  *   <li>ONLINE: hours go to OnlinePlaytime, which is already a single total per game.</li>
  *   <li>HYBRID: hours go to OnlinePlaytime too, minus the hours of the runs logged on the linked
  *       platforms (the platform total already includes them). See {@link HybridPlaytimeReconciler}.</li>
@@ -60,6 +61,7 @@ public class ExternalPlaytimeWriter {
     private final HybridPlaytimeReconciler hybridPlaytimeReconciler;
     private final SyncedPlayRecorder syncedPlayRecorder;
     private final AppTimeZone appTimeZone;
+    private final SyncedDlcRunFinder syncedDlcRunFinder;
 
     /**
      * Moves the link's baseline to the platform's current total. Managed entities are dirty-checked,
@@ -88,7 +90,19 @@ public class ExternalPlaytimeWriter {
         if (game.getReviewStatus() != ReviewStatus.CONFIRMED) {
             return false;
         }
-        long recordMinutes = applyDelta(link, game, baselineMinutes, currentMinutes - baselineMinutes, now);
+        long deltaMinutes = currentMinutes - baselineMinutes;
+        Optional<Experience> dlcRun = syncedDlcRunFinder.findFor(link);
+        if (dlcRun.isPresent()) {
+            // The link keeps its own run: once the DLC is finished, later play is the base game's again.
+            Experience run = dlcRun.get();
+            run.setHours(run.getHours() + deltaMinutes / 60.0);
+            experienceRepository.save(run);
+            playDays(link.getLastPlayedAt(), previousSyncAt, now, deltaMinutes, ZoneId.systemDefault(), appTimeZone.zone())
+                    .forEach((day, minutes) ->
+                            syncedPlayRecorder.record(link.getUserId(), run.getGameId(), run.getId(), day, minutes));
+            return true;
+        }
+        long recordMinutes = applyDelta(link, game, baselineMinutes, deltaMinutes, now);
         recordInDiary(link, game, recordMinutes, previousSyncAt, now);
         return recordMinutes > 0;
     }

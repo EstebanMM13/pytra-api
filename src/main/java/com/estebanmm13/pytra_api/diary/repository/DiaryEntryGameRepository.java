@@ -13,6 +13,9 @@ import java.util.List;
 @Repository
 public interface DiaryEntryGameRepository extends JpaRepository<DiaryEntryGame, Long> {
 
+    /** True when some diary line points at the run. */
+    boolean existsByExperienceId(Long experienceId);
+
     /** The days the user played one game, latest first (the entry is fetched for its date). */
     @Query("""
             SELECT g FROM DiaryEntryGame g JOIN FETCH g.entry e

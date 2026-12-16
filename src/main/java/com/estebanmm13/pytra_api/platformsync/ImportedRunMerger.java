@@ -41,6 +41,9 @@ import java.util.stream.Collectors;
  * the imported run's diary lines move to it, and the imported run is deleted. Idempotent: once merged the
  * link points at a run the user created, which is never untouched-imported.
  *
+ * <p>An untouched imported run with no hours and no diary lines is deleted when the game has a DLC: it is what
+ * is left after the user moved its play to the DLC in the diary.
+ *
  * <p>One transaction per game, opened here (callers must not hold one); a failing game is logged and left
  * as it is.
  */
@@ -50,6 +53,9 @@ public class ImportedRunMerger {
 
     private static final Set<ExternalPlatform> SYNCED_PLATFORMS =
             EnumSet.of(ExternalPlatform.STEAM, ExternalPlatform.PSN_PS4, ExternalPlatform.PSN_PS5);
+
+    /** Less than a minute: moving diary lines (2 decimals) can leave a rounding rest on the run. */
+    private static final double EMPTY_RUN_HOURS = 1 / 60.0;
 
     private final GameRepository gameRepository;
     private final GamePlatformLinkRepository gamePlatformLinkRepository;
@@ -148,7 +154,14 @@ public class ImportedRunMerger {
                             && run.isBeingPlayed()
                             && source.isOnPlatform(run))
                     .toList();
-            if (targets.size() != 1) continue;
+            if (targets.size() != 1) {
+                if (isLeftover(imported)) {
+                    link.setExperienceId(null);
+                    experienceRepository.delete(imported);
+                    runsById.remove(imported.getId());
+                }
+                continue;
+            }
 
             merge(userId, link, imported, targets.getFirst());
             runsById.remove(imported.getId());
@@ -166,6 +179,12 @@ public class ImportedRunMerger {
         // The diary lines follow the hours they counted: deleting the imported run must not subtract them.
         diaryEntryGameRepository.repointRun(imported.getId(), target.getId());
         experienceRepository.delete(imported);
+    }
+
+    private boolean isLeftover(Experience imported) {
+        return (imported.getHours() == null || imported.getHours() < EMPTY_RUN_HOURS)
+                && gameRepository.existsByParentGameId(imported.getGameId())
+                && !diaryEntryGameRepository.existsByExperienceId(imported.getId());
     }
 
     private static boolean isEligible(Game game) {
