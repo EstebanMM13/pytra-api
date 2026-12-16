@@ -1,6 +1,7 @@
 package com.estebanmm13.pytra_api.stats;
 
 import com.estebanmm13.pytra_api.AbstractIntegrationTest;
+import com.estebanmm13.pytra_api.config.AppTimeZone;
 import com.estebanmm13.pytra_api.auth.model.User;
 import com.estebanmm13.pytra_api.platforms.repository.PlatformRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,6 +21,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** Activity, platform, developer, release era, completion and rating breakdowns. */
 class StatsInsightsIntegrationTests extends AbstractIntegrationTest {
 
+    @Autowired
+    private AppTimeZone appTimeZone;
     @Autowired
     private PlatformRepository platformRepository;
 
@@ -111,7 +114,7 @@ class StatsInsightsIntegrationTests extends AbstractIntegrationTest {
     @Test
     void activityCurrentStreakEndsTodayOrYesterday() throws Exception {
         Long arena = createOnlineGame("Streak Arena");
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(appTimeZone.zone()); // The users' day, not the server's.
         logDay(today.minusDays(2).toString(), line(arena, "1"));
         logDay(today.minusDays(1).toString(), line(arena, "1"));
 
