@@ -186,8 +186,10 @@ class StatsInsightsServiceImplTest {
                 .containsExactly(1.0, 1.0, 1.0);
 
         assertThat(service.getPlayFacts(USER_ID).onlineYears()).containsExactly(
-                new PlayFactsDto.OnlineYear(3L, 2023, List.of(TestPlatforms.PC.getId(), TestPlatforms.PS5.getId(), TestPlatforms.SWITCH.getId())),
-                new PlayFactsDto.OnlineYear(3L, 2024, List.of(TestPlatforms.PS5.getId())));
+                new PlayFactsDto.OnlineYear(3L, 2023, List.of(TestPlatforms.PC.getId(), TestPlatforms.PS5.getId(), TestPlatforms.SWITCH.getId()),
+                        3.0, List.of(onlineHours(TestPlatforms.PC, 1.0), onlineHours(TestPlatforms.PS5, 1.0), onlineHours(TestPlatforms.SWITCH, 1.0))),
+                new PlayFactsDto.OnlineYear(3L, 2024, List.of(TestPlatforms.PS5.getId()),
+                        10.0, List.of(onlineHours(TestPlatforms.PS5, 10.0))));
     }
 
     @Test
@@ -212,6 +214,23 @@ class StatsInsightsServiceImplTest {
         PlatformStatsDto year2024 = service.getPlatforms(USER_ID, 2024);
         assertThat(year2024.unassignedOnlineHours()).isEqualTo(2.0);
         assertThat(year2024.platforms()).extracting(PlatformStatsDto.PlatformStat::onlineHours).containsExactly(6.0, 2.0, 0.0);
+
+        // The play facts (library filters) split the same hours the same way, all time and per year.
+        PlayFactsDto facts = service.getPlayFacts(USER_ID);
+        assertThat(facts.onlineGames()).singleElement().satisfies(game -> {
+            assertThat(game.hours()).isEqualTo(20.0);
+            assertThat(game.platformHours()).containsExactlyInAnyOrder(onlineHours(TestPlatforms.PC, 4.0),
+                    onlineHours(TestPlatforms.PS5, 12.0), onlineHours(TestPlatforms.SWITCH, 0.0));
+        });
+        assertThat(facts.onlineYears()).singleElement().satisfies(play -> {
+            assertThat(play.hours()).isEqualTo(10.0);
+            assertThat(play.platformHours()).containsExactlyInAnyOrder(onlineHours(TestPlatforms.PC, 2.0),
+                    onlineHours(TestPlatforms.PS5, 6.0), onlineHours(TestPlatforms.SWITCH, 0.0));
+        });
+    }
+
+    private static PlayFactsDto.PlatformHours onlineHours(Platform platform, double hours) {
+        return new PlayFactsDto.PlatformHours(platform.getId(), hours);
     }
 
     @Test
@@ -379,9 +398,11 @@ class StatsInsightsServiceImplTest {
         assertThat(facts.runs().get(2).daysToFinish()).isNull();
 
         assertThat(facts.onlineYears()).containsExactly(
-                new PlayFactsDto.OnlineYear(3L, 2023, List.of(TestPlatforms.PC.getId(), TestPlatforms.PS5.getId())),
-                new PlayFactsDto.OnlineYear(3L, 2024, List.of(TestPlatforms.PC.getId(), TestPlatforms.PS5.getId())),
-                new PlayFactsDto.OnlineYear(4L, 2024, List.of()));
+                new PlayFactsDto.OnlineYear(3L, 2023, List.of(TestPlatforms.PC.getId(), TestPlatforms.PS5.getId()),
+                        1.0, List.of(onlineHours(TestPlatforms.PC, 0.5), onlineHours(TestPlatforms.PS5, 0.5))),
+                new PlayFactsDto.OnlineYear(3L, 2024, List.of(TestPlatforms.PC.getId(), TestPlatforms.PS5.getId()),
+                        2.0, List.of(onlineHours(TestPlatforms.PC, 1.0), onlineHours(TestPlatforms.PS5, 1.0))),
+                new PlayFactsDto.OnlineYear(4L, 2024, List.of(), 1.0, List.of()));
     }
 
     @Test
@@ -403,7 +424,8 @@ class StatsInsightsServiceImplTest {
         assertThat(facts.runs()).extracting(PlayFactsDto.RunFact::fullCompletion).containsExactly(false, true, false);
         assertThat(facts.runs()).extracting(PlayFactsDto.RunFact::postgame).containsExactly(false, true, false);
         assertThat(facts.onlineGames()).containsExactly(
-                new PlayFactsDto.OnlineGame(3L, List.of(TestPlatforms.PS5.getId()), true, false));
+                new PlayFactsDto.OnlineGame(3L, List.of(TestPlatforms.PS5.getId()), true, false,
+                        10.0, List.of(onlineHours(TestPlatforms.PS5, 10.0))));
     }
 
     // ---------------------------------------------------------------- completion habits

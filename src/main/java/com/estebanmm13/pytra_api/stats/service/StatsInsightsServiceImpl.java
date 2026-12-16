@@ -10,8 +10,6 @@ import com.estebanmm13.pytra_api.experiences.model.OnlinePlaytime;
 import com.estebanmm13.pytra_api.experiences.repository.ExperienceRepository;
 import com.estebanmm13.pytra_api.experiences.repository.OnlinePlaytimeRepository;
 import com.estebanmm13.pytra_api.games.repository.GameRepository;
-import com.estebanmm13.pytra_api.platforms.mapper.PlatformMapper;
-import com.estebanmm13.pytra_api.platforms.model.Platform;
 import com.estebanmm13.pytra_api.stats.dto.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -184,29 +182,34 @@ public class StatsInsightsServiceImpl implements StatsInsightsService {
         }
         runs.sort(Comparator.comparing(PlayFactsDto.RunFact::experienceId, Comparator.nullsLast(Comparator.naturalOrder())));
 
-        Map<Long, List<Long>> onlinePlatformIds = new HashMap<>();
+        Map<Long, OnlineSplit> onlineSplits = new HashMap<>();
         List<PlayFactsDto.OnlineGame> onlineGames = new ArrayList<>();
         for (OnlinePlaytime playtime : onlinePlaytimeRepository.findAllByUserId(userId)) {
-            List<Platform> platforms = new ArrayList<>(playtime.getPlatforms());
-            platforms.sort(PlatformMapper.CATALOG_ORDER);
-            List<Long> platformIds = platforms.stream().map(Platform::getId).toList();
-            onlinePlatformIds.put(playtime.getGameId(), platformIds);
-            onlineGames.add(new PlayFactsDto.OnlineGame(playtime.getGameId(), platformIds,
-                    Boolean.TRUE.equals(playtime.getPlatinum()), Boolean.TRUE.equals(playtime.getFullCompletion())));
+            OnlineSplit split = OnlineSplit.of(playtime);
+            onlineSplits.put(playtime.getGameId(), split);
+            double hours = doubleOf(playtime.getTotalHours());
+            onlineGames.add(new PlayFactsDto.OnlineGame(playtime.getGameId(), split.platformIds(),
+                    Boolean.TRUE.equals(playtime.getPlatinum()), Boolean.TRUE.equals(playtime.getFullCompletion()),
+                    StatsMath.round2(hours), platformHours(split.ofTotal(hours))));
         }
         // Same rows as the per-year platform hours: a game "was played online" in a year with counted hours.
         List<PlayFactsDto.OnlineYear> onlineYears = new ArrayList<>();
         // The platforms of a year are the ones its diary lines name, else every platform of the playtime.
         OnlineYearPlay.byYearAndGame(diaryEntryGameRepository.sumCountedOnlineHoursByYearAndGame(userId))
                 .forEach((year, games) -> games.forEach((gameId, play) -> {
-                    List<Long> platformIds = onlinePlatformIds.getOrDefault(gameId, List.of());
-                    Map<Long, Double> named = play.namedAmong(platformIds);
-                    onlineYears.add(new PlayFactsDto.OnlineYear(gameId, year,
-                            named.isEmpty() ? platformIds : platformIds.stream().filter(named::containsKey).toList()));
+                    OnlineSplit.Allocation allocation = onlineSplits.getOrDefault(gameId, OnlineSplit.NONE).ofYear(play);
+                    onlineYears.add(new PlayFactsDto.OnlineYear(gameId, year, List.copyOf(allocation.platformHours().keySet()),
+                            StatsMath.round2(play.hours()), platformHours(allocation)));
                 }));
         onlineYears.sort(Comparator.comparing(PlayFactsDto.OnlineYear::gameId).thenComparingInt(PlayFactsDto.OnlineYear::year));
         onlineGames.sort(Comparator.comparing(PlayFactsDto.OnlineGame::gameId));
         return new PlayFactsDto(runs, onlineYears, onlineGames);
+    }
+
+    private static List<PlayFactsDto.PlatformHours> platformHours(OnlineSplit.Allocation allocation) {
+        return allocation.platformHours().entrySet().stream()
+                .map(entry -> new PlayFactsDto.PlatformHours(entry.getKey(), StatsMath.round2(entry.getValue())))
+                .toList();
     }
 
     @Override

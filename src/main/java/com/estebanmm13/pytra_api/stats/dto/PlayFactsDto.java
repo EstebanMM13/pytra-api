@@ -35,11 +35,26 @@ public record PlayFactsDto(List<RunFact> runs, List<OnlineYear> onlineYears, Lis
     public record YearHours(int year, double hours) {
     }
 
-    /** {@code platformIds}: the platforms of the game's online playtime (empty when none), in catalog order. */
-    public record OnlineYear(Long gameId, int year, List<Long> platformIds) {
+    /** Online hours played on one platform, 2 decimals. */
+    public record PlatformHours(Long platformId, double hours) {
     }
 
-    /** A game's online playtime: its platforms (catalog order) and its own platinum / 100% flags. */
-    public record OnlineGame(Long gameId, List<Long> platformIds, boolean platinum, boolean fullCompletion) {
+    /**
+     * @param platformIds   the platforms the year's diary lines name, else every platform of the game's online
+     *                      playtime (empty when none), in catalog order
+     * @param hours         counted online diary hours of the year, 2 decimals
+     * @param platformHours those hours per platform, split as the platform stats do; hours without a platform are
+     *                      only in {@code hours}
+     */
+    public record OnlineYear(Long gameId, int year, List<Long> platformIds, double hours,
+                             List<PlatformHours> platformHours) {
+    }
+
+    /**
+     * A game's online playtime: its platforms (catalog order), its own platinum / 100% flags and its all-time
+     * hours, whole and per platform (see {@link OnlineYear}).
+     */
+    public record OnlineGame(Long gameId, List<Long> platformIds, boolean platinum, boolean fullCompletion,
+                             double hours, List<PlatformHours> platformHours) {
     }
 }

@@ -79,13 +79,14 @@ final class PlatformInsights {
         }
         if (year == null) {
             for (OnlinePlaytime playtime : onlinePlaytimes) {
-                unassigned += splitOnline(playtime.getGameId(), doubleOf(playtime.getTotalHours()),
-                        onlineSplitByGame, byPlatform);
+                unassigned += addOnline(playtime.getGameId(),
+                        onlineSplitByGame.get(playtime.getGameId()).ofTotal(doubleOf(playtime.getTotalHours())), byPlatform);
             }
         } else {
             for (Map.Entry<Long, OnlineYearPlay> game
                     : OnlineYearPlay.byYearAndGame(onlineDiary).getOrDefault(year, Map.of()).entrySet()) {
-                unassigned += splitOnlineYear(game.getKey(), game.getValue(), onlineSplitByGame, byPlatform);
+                unassigned += addOnline(game.getKey(),
+                        onlineSplitByGame.getOrDefault(game.getKey(), OnlineSplit.NONE).ofYear(game.getValue()), byPlatform);
             }
         }
 
@@ -132,7 +133,8 @@ final class PlatformInsights {
         for (Map.Entry<Integer, Map<Long, OnlineYearPlay>> played : OnlineYearPlay.byYearAndGame(onlineDiary).entrySet()) {
             Map<Long, PlatformAccumulator> yearPlatforms = byYear.computeIfAbsent(played.getKey(), y -> new HashMap<>());
             for (Map.Entry<Long, OnlineYearPlay> game : played.getValue().entrySet()) {
-                double unassigned = splitOnlineYear(game.getKey(), game.getValue(), onlineSplitByGame, yearPlatforms);
+                double unassigned = addOnline(game.getKey(),
+                        onlineSplitByGame.getOrDefault(game.getKey(), OnlineSplit.NONE).ofYear(game.getValue()), yearPlatforms);
                 if (unassigned > 0) {
                     unassignedByYear.merge(played.getKey(), unassigned, Double::sum);
                 }
@@ -164,74 +166,15 @@ final class PlatformInsights {
     }
 
     /**
-     * Splits a game's online hours across the platforms of its online playtime with its {@link OnlineSplit}.
-     * Returns the hours that have no platform to go to.
+     * Adds a game's online hours to their platforms. Returns the hours that have no platform to go to.
      */
-    private static double splitOnline(Long gameId, double hours, Map<Long, OnlineSplit> onlineSplitByGame,
-                                      Map<Long, PlatformAccumulator> byPlatform) {
-        if (hours <= 0) {
-            return 0;
-        }
-        OnlineSplit split = onlineSplitByGame.get(gameId);
-        if (split == null || split.platforms().isEmpty()) {
-            return hours;
-        }
-        for (Platform platform : split.platforms()) {
-            PlatformAccumulator acc = byPlatform.computeIfAbsent(platform.getId(), id -> new PlatformAccumulator());
-            acc.onlineHours += hours * split.shares().get(platform.getId());
+    private static double addOnline(Long gameId, OnlineSplit.Allocation allocation, Map<Long, PlatformAccumulator> byPlatform) {
+        allocation.platformHours().forEach((platformId, hours) -> {
+            PlatformAccumulator acc = byPlatform.computeIfAbsent(platformId, id -> new PlatformAccumulator());
+            acc.onlineHours += hours;
             acc.gameIds.add(gameId);
-        }
-        return hours * split.unassignedShare();
-    }
-
-    /**
-     * Splits a game's online hours of one year: across the platforms its diary lines name that year (in
-     * proportion to their hours, the lines naming none following them), or with {@link #splitOnline} when
-     * none is named. Returns the hours that have no platform to go to.
-     */
-    private static double splitOnlineYear(Long gameId, OnlineYearPlay play, Map<Long, OnlineSplit> onlineSplitByGame,
-                                          Map<Long, PlatformAccumulator> byPlatform) {
-        OnlineSplit split = onlineSplitByGame.get(gameId);
-        Map<Long, Double> named = split != null ? play.namedAmong(split.shares().keySet()) : Map.of();
-        double namedHours = named.values().stream().mapToDouble(Double::doubleValue).sum();
-        if (namedHours <= 0) {
-            return splitOnline(gameId, play.hours(), onlineSplitByGame, byPlatform);
-        }
-        for (Platform platform : split.platforms()) {
-            Double hours = named.get(platform.getId());
-            if (hours != null) {
-                PlatformAccumulator acc = byPlatform.computeIfAbsent(platform.getId(), id -> new PlatformAccumulator());
-                acc.onlineHours += play.hours() * hours / namedHours;
-                acc.gameIds.add(gameId);
-            }
-        }
-        return 0;
-    }
-
-    /**
-     * How a game's online hours (all-time or one year's) go to its online platforms, as shares of 1.
-     * With the user's per-platform breakdown each platform gets its assigned part of the total and the
-     * rest is unassigned; a breakdown above a total lowered later is scaled down to it. Without a
-     * breakdown the hours are split evenly (the documented default).
-     */
-    private record OnlineSplit(List<Platform> platforms, Map<Long, Double> shares, double unassignedShare) {
-
-        static OnlineSplit of(OnlinePlaytime playtime) {
-            List<Platform> platforms = new ArrayList<>(playtime.getPlatforms());
-            platforms.sort(PlatformMapper.CATALOG_ORDER);
-            Map<Long, Double> shares = new HashMap<>();
-            double assigned = platforms.stream()
-                    .mapToDouble(platform -> playtime.getPlatformHours().getOrDefault(platform.getId(), 0.0))
-                    .sum();
-            double base = Math.max(doubleOf(playtime.getTotalHours()), assigned);
-            if (platforms.size() < 2 || assigned <= 0) {
-                platforms.forEach(platform -> shares.put(platform.getId(), 1.0 / platforms.size()));
-                return new OnlineSplit(platforms, shares, 0);
-            }
-            platforms.forEach(platform -> shares.put(platform.getId(),
-                    playtime.getPlatformHours().getOrDefault(platform.getId(), 0.0) / base));
-            return new OnlineSplit(platforms, shares, 1 - assigned / base);
-        }
+        });
+        return allocation.unassigned();
     }
 
     private static final class PlatformAccumulator {
