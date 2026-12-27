@@ -18,15 +18,15 @@ Branches: `fix/security-audit` in pytra-api and pytra-web. Delivery: ask-on-risk
 
 ## Tasks
 
-- [ ] T1 [S1] api: Spring Boot 4.1.4 — inline
-- [ ] T2 [S2] api: thumbnail limits — inline
-- [ ] T3 [S6] api + web messages: genre limits — inline
-- [ ] T4 [S7] api + web: password byte limit — inline
-- [ ] T5 [S3] api + web: PKCE for the app's Google login — inline
-- [ ] T6 [S4] api + web: Steam link confirmed by the signed-in user — inline
-- [ ] T7 [S10] api: stats without the run texts — inline
-- [ ] T8 [S5,S8] web: Android backup, HSTS, nginx — inline
-- [ ] T9 [S9] both: npm audit fix, Dependabot — inline
+- [x] T1 [S1] api: Spring Boot 4.1.4 — inline — api f027d9c
+- [x] T2 [S2] api: thumbnail limits — inline — api 0f54999
+- [x] T3 [S6] api + web messages: genre limits — inline — api 722a3b4, web 04528f0
+- [x] T4 [S7] api + web: password byte limit — inline — api c720435, web 04528f0
+- [x] T5 [S3] api + web: PKCE for the app's Google login — inline — api 4f07090, web 910cdb2
+- [x] T6 [S4] api + web: Steam link confirmed by the signed-in user — inline — api 17df3ab, web 910cdb2
+- [x] T7 [S10] api: stats without the run texts — inline — api 4f395d4
+- [x] T8 [S5,S8] web: Android backup, HSTS, nginx — inline — web e305cc1
+- [x] T9 [S9] both: npm audit fix, Dependabot — inline — web 5470224 + 14d481a, api 169eadd
 
 ## Design notes
 
@@ -37,3 +37,7 @@ Branches: `fix/security-audit` in pytra-api and pytra-web. Delivery: ask-on-risk
 
 - L1 (2026-12-27) User: "revisa engram y haz toda la lista de tareas de optimizacion y mejoras apuntadas". The older pending note `pytra/pending-token-cleanup-job` was already done (`ExpiredTokenPurgeScheduler`). The product roadmap in `production-readiness.md` is not part of the list, except the items the audit names (T5, T6, T7 there).
 - L2 (2026-12-27) No Docker on this machine: integration tests run against a throwaway local Postgres 18.7. Baseline on master: 1421 tests, 0 failures.
+- L3 (2026-12-27) RED seen for T1 (number parsing times out on 4.1.0) and for the year rankings test of T7; the other tests were written with the code. API: 1446 tests, 0 failures. Web: 1718 tests, 0 failures, production build ok.
+- L4 (2026-12-27) T7: `GameRankingInsights` matched the runs of two queries by identity, which only worked with managed entities; it now loads them once.
+- L5 (2026-12-27) T8: headers checked with nginx 1.30.9 on Windows (every location answers with HSTS). Not checked here: the Docker image (no Docker) and the Android build (no Android SDK), only that the XML files parse.
+- L6 (2026-12-27) T9: `npm audit` went from 23 to 11 advisories; the rest need `--force` and hang from `@capacitor/assets`, a development tool.
