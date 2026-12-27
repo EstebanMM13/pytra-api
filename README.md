@@ -30,7 +30,7 @@ Without `BREVO_API_KEY`, verification and password-reset emails are **logged ins
 
 | Area | Choice |
 |---|---|
-| Runtime | Java 21, Spring Boot 4.1.0 (Web MVC) |
+| Runtime | Java 21, Spring Boot 4.1.4 (Web MVC) |
 | Persistence | Spring Data JPA, PostgreSQL 18 (Railway), Flyway migrations `V1`–`V28` (`ddl-auto: validate`) |
 | Security | Spring Security, stateless JWT (jjwt 0.12.6), OAuth2/OIDC login with Google |
 | Integrations | Steam OpenID 2.0 (hand-written, no client library), Steam Web API and store, PlayStation Network (unofficial mobile API, one service account), IGDB (Twitch app credentials), Brevo transactional email (HTTP API) |
