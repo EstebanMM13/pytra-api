@@ -1,0 +1,29 @@
+# Weekly update PRs, grouped so related packages move together. Security updates also need
+# "Dependabot alerts" enabled in the repository settings.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      spring-boot:
+        patterns: ['org.springframework.boot:*']
+      jjwt:
+        patterns: ['io.jsonwebtoken:*']
+
+  - package-ecosystem: docker
+    directory: /ops/db-backup
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    groups:
+      actions:
+        patterns: ['*']
