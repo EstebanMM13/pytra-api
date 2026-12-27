@@ -19,6 +19,7 @@ import com.estebanmm13.pytra_api.auth.repository.PasswordResetTokenRepository;
 import com.estebanmm13.pytra_api.auth.repository.UserRepository;
 import com.estebanmm13.pytra_api.auth.security.DemoMode;
 import com.estebanmm13.pytra_api.auth.security.JwtService;
+import com.estebanmm13.pytra_api.auth.security.Pkce;
 import com.estebanmm13.pytra_api.auth.security.TokenGenerator;
 import com.estebanmm13.pytra_api.auth.validation.RegistrationPolicy;
 import com.estebanmm13.pytra_api.auth.validation.UsernamePolicy;
@@ -301,6 +302,12 @@ public class AuthServiceImpl implements AuthService {
         }
         // Defense in depth (GoogleOidcUserService already refuses it): never mint a full token for the demo account.
         if (demoMode.isDemoUser(exchangeCodeTokenRequest.get().getUser().getId())) {
+            throw new InvalidTokenException("Invalid token");
+        }
+
+        // Checked before consuming: whoever intercepted the code must not be able to burn it either.
+        if (!Pkce.matches(exchangeCodeTokenRequest.get().getCodeChallenge(),
+                exchangeCodeTokenRequestDto.getCodeVerifier())) {
             throw new InvalidTokenException("Invalid token");
         }
 

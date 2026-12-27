@@ -11,4 +11,7 @@ public class ExchangeCodeTokenRequestDto {
     @NotBlank
     private String code;
 
+    /** PKCE verifier; required when the login was started with a {@code code_challenge}, refused otherwise. */
+    private String codeVerifier;
+
 }

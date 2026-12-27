@@ -26,7 +26,8 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
         PytraOidcUser pytraOidcUser = (PytraOidcUser) authentication.getPrincipal();
         User user = pytraOidcUser.getDomainUser();
 
-        String rawCode = exchangeCodeIssuer.issueFor(user);
+        String rawCode = exchangeCodeIssuer.issueFor(user,
+                MobileFlagAuthorizationRequestRepository.codeChallenge(request));
         boolean mobile = MobileFlagAuthorizationRequestRepository.isMobileFlow(request);
 
         response.sendRedirect(clientRedirects.callbackWithCode(mobile, rawCode));

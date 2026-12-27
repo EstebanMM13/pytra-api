@@ -30,4 +30,8 @@ public class ExchangeCodeToken {
 
     private LocalDateTime consumedAt;
 
+    /** PKCE challenge the exchange must answer with its verifier; null when the login was started without one. */
+    @Column(length = 43)
+    private String codeChallenge;
+
 }

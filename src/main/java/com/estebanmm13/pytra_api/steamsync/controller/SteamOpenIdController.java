@@ -129,7 +129,7 @@ public class SteamOpenIdController {
             steamLinkService.upsertLink(userId, steamId64, fetchPersonaName(steamId64));
 
             User user = userRepository.findById(userId).orElseThrow();
-            String rawCode = exchangeCodeIssuer.issueFor(user);
+            String rawCode = exchangeCodeIssuer.issueFor(user, null);
 
             return ResponseEntity.status(HttpStatus.FOUND)
                     .location(URI.create(clientRedirects.callbackWithCode(mobile, rawCode, ClientRedirects.NEXT_STEAM)))

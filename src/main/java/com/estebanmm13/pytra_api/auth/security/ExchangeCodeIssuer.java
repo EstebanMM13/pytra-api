@@ -15,7 +15,8 @@ public class ExchangeCodeIssuer {
     private final TokenGenerator tokenGenerator;
     private final ExchangeCodeTokenRepository exchangeCodeTokenRepository;
 
-    public String issueFor(User user) {
+    /** @param codeChallenge PKCE challenge the exchange must answer, null when the client sent none */
+    public String issueFor(User user, String codeChallenge) {
         String rawCode = tokenGenerator.generateTokenRaw();
         String codeHash = tokenGenerator.hashToken(rawCode);
 
@@ -23,6 +24,7 @@ public class ExchangeCodeIssuer {
                 .user(user)
                 .tokenHash(codeHash)
                 .expiresAt(LocalDateTime.now().plusMinutes(1))
+                .codeChallenge(codeChallenge)
                 .build();
         exchangeCodeTokenRepository.save(exchangeCodeToken);
 
