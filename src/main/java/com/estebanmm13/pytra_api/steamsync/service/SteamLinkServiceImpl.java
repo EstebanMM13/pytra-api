@@ -22,6 +22,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Optional;
 
@@ -47,42 +48,66 @@ public class SteamLinkServiceImpl implements SteamLinkService {
         // Housekeeping piggybacked on the (rare) connect flow: states only live 10 minutes.
         steamLinkStateRepository.deleteExpired(LocalDateTime.now());
 
+        return saveState(userId, null, Duration.ofMinutes(10));
+    }
+
+    @Override
+    @Transactional
+    public String createLinkCode(Long userId, String steamId64) {
+        return saveState(userId, steamId64, Duration.ofMinutes(5));
+    }
+
+    private String saveState(Long userId, String steamId64, Duration ttl) {
         String rawToken = tokenGenerator.generateTokenRaw();
-        String tokenHash = tokenGenerator.hashToken(rawToken);
-
-        SteamLinkState state = SteamLinkState.builder()
+        steamLinkStateRepository.save(SteamLinkState.builder()
                 .userId(userId)
-                .tokenHash(tokenHash)
-                .expiresAt(LocalDateTime.now().plusMinutes(10))
-                .build();
-        steamLinkStateRepository.save(state);
-
+                .tokenHash(tokenGenerator.hashToken(rawToken))
+                .steamId(steamId64)
+                .expiresAt(LocalDateTime.now().plus(ttl))
+                .build());
         return rawToken;
     }
 
     @Override
     public Long consumeLinkState(String rawToken) {
-        if (rawToken == null || rawToken.isBlank()) {
-            throw new InvalidTokenException("Invalid Steam link state");
+        SteamLinkState state = findUsable(rawToken);
+        if (state.getSteamId() != null) {
+            throw invalidState();
         }
-
-        String tokenHash = tokenGenerator.hashToken(rawToken);
-        SteamLinkState state = steamLinkStateRepository.findByTokenHash(tokenHash)
-                .orElseThrow(() -> new InvalidTokenException("Invalid Steam link state"));
-
-        if (state.getExpiresAt().isBefore(LocalDateTime.now())) {
-            throw new InvalidTokenException("Invalid Steam link state");
-        }
-        if (state.getConsumedAt() != null) {
-            throw new InvalidTokenException("Invalid Steam link state");
-        }
-
-        // Conditional UPDATE: two concurrent callbacks with the same state cannot both pass.
-        if (steamLinkStateRepository.markConsumed(state.getId(), LocalDateTime.now()) != 1) {
-            throw new InvalidTokenException("Invalid Steam link state");
-        }
-
+        markConsumed(state);
         return state.getUserId();
+    }
+
+    @Override
+    public String consumeLinkCode(Long userId, String rawCode) {
+        SteamLinkState state = findUsable(rawCode);
+        // Someone else's code: whoever opened a link flow started by another user ends up here.
+        if (state.getSteamId() == null || !state.getUserId().equals(userId)) {
+            throw invalidState();
+        }
+        markConsumed(state);
+        return state.getSteamId();
+    }
+
+    private SteamLinkState findUsable(String rawToken) {
+        if (rawToken == null || rawToken.isBlank()) {
+            throw invalidState();
+        }
+        return steamLinkStateRepository.findByTokenHash(tokenGenerator.hashToken(rawToken))
+                .filter(state -> !state.getExpiresAt().isBefore(LocalDateTime.now()))
+                .filter(state -> state.getConsumedAt() == null)
+                .orElseThrow(SteamLinkServiceImpl::invalidState);
+    }
+
+    /** Conditional UPDATE: two concurrent requests with the same token cannot both pass. */
+    private void markConsumed(SteamLinkState state) {
+        if (steamLinkStateRepository.markConsumed(state.getId(), LocalDateTime.now()) != 1) {
+            throw invalidState();
+        }
+    }
+
+    private static InvalidTokenException invalidState() {
+        return new InvalidTokenException("Invalid Steam link state");
     }
 
     /**

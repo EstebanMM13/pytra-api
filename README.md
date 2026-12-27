@@ -117,7 +117,7 @@ All jobs run in memory and assume a single instance.
 | Resend verification | Re-sends the verification email, with a 60 s cooldown |
 | Forgot / reset password | Reset link valid for 1 h |
 | Google login | OIDC with `prompt=select_account` (always shows the account chooser). Only Google-verified emails are accepted; an existing account with the same email gets linked |
-| Exchange code | Google and Steam flows end with a one-time code (valid 1 min) that the client exchanges at `POST /api/v1/auth/exchange-code` for a JWT. A login the Android app starts with a PKCE `code_challenge` (S256) also needs its `codeVerifier` |
+| Exchange code | The Google flow ends with a one-time code (valid 1 min) that the client exchanges at `POST /api/v1/auth/exchange-code` for a JWT. A login the Android app starts with a PKCE `code_challenge` (S256) also needs its `codeVerifier` |
 | Rate limit | Max 5 POSTs per IP per minute on `register`, `login`, `resend-verification`, `forgot-password`, `demo`; extra requests get `429`. `GET /covers/thumb` allows 300 per IP per minute. In-memory, per instance. Client IP = right-most `X-Forwarded-For` entry (the one Railway's proxy appends); paths are matched on the normalized servlet path, so `X-Forwarded-Prefix` or encoded URIs do not bypass it |
 | Platform creation | `POST /api/v1/platforms` (create-if-missing on the global catalog) is limited per user to `PLATFORMS_CREATE_MAX_PER_WINDOW` new entries per `PLATFORMS_CREATE_WINDOW` (`429 PLATFORM_RATE_LIMITED`, in-memory, per instance) and the catalog is capped at `PLATFORMS_MAX_TOTAL` entries (`409 PLATFORM_CATALOG_FULL`). Requests that resolve to an existing entry (case-insensitive name match) count toward neither |
 | Genre creation | `POST /api/v1/genres` works like platform creation, with its own `GENRES_*` limits (`429 GENRE_RATE_LIMITED`, `409 GENRE_CATALOG_FULL`) |
@@ -131,7 +131,7 @@ Google rejects OAuth inside embedded WebViews, so the Android app opens Google a
 
 1. App opens `/oauth2/authorization/google?client=android&code_challenge=...` (or the Steam login URL with `client=android`).
 2. The API stores the mobile flag inside the OAuth2 authorization request (Google) or the Steam-signed `return_to` (Steam).
-3. On success the API redirects to `MOBILE_REDIRECT_URI?code=...`; web flows go to `{FRONTEND_URL}/oauth-callback?code=...`.
+3. On success the API redirects to `MOBILE_REDIRECT_URI?code=...`; web flows go to `{FRONTEND_URL}/oauth-callback?code=...`. The Steam flow sends `linkCode` instead of `code`, which the app confirms at `POST /integrations/steam/complete` with its session.
 4. The app catches the deep link and exchanges the code for a JWT, sending `codeVerifier`.
 
 Another app can register the same custom scheme, so the login uses PKCE: a code issued with a challenge is refused without its verifier (and is not consumed), and a verifier sent for a code issued without a challenge is refused too. App versions that send no challenge keep working without this protection.
@@ -335,7 +335,8 @@ Highlights (`YearHighlightsCalculator`) use two different attributions:
 |---|---|---|---|
 | POST | `/connect-token` | Required | Issues a one-time state token (valid 10 min) for the current user |
 | GET | `/login?state=` | Public | Full-page redirect to Steam OpenID; identity travels in `state` |
-| GET | `/callback` | Public | Verifies Steam's response, upserts `SteamLink`, ALWAYS redirects to the client callback: `?code=…&next=steam` or `?error=steam_link_failed\|steam_account_already_linked&next=steam` |
+| GET | `/callback` | Public | Verifies Steam's response, ALWAYS redirects to the client callback: `?linkCode=…&next=steam` or `?error=steam_link_failed&next=steam`. Links nothing and signs nobody in |
+| POST | `/complete` | Required | Body `{code}` (the `linkCode`, valid 5 min, single use). Links the Steam account (`204`), only for the user who started the flow: a link someone else sent cannot attach your Steam to their account. `400` invalid code, `409 STEAM_ACCOUNT_ALREADY_LINKED` / `SYNC_IN_PROGRESS` |
 | GET | `/status` | Required | `{linked, steamId, personaName, lastSyncAt, configured, linkedGamesCount, pendingCount, ignoredCount}` (`linkedGamesCount` = STEAM links, pending placeholders included) |
 | DELETE | `/link` | Required | Unlinks (`204`). Confirmed games keep their hours; pending Steam placeholders (unless PSN also links them) and the ignore list are deleted |
 | POST | `/sync` | Required | Pulls the Steam library → `{gamesScanned, newGamesPending, linkedExisting, gamesUpdated, ignored, skipped, errored, profilePrivate}` |

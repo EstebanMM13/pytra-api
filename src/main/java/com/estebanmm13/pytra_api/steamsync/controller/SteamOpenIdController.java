@@ -1,16 +1,15 @@
 package com.estebanmm13.pytra_api.steamsync.controller;
 
-import com.estebanmm13.pytra_api.auth.model.User;
-import com.estebanmm13.pytra_api.auth.repository.UserRepository;
 import com.estebanmm13.pytra_api.auth.security.ClientRedirects;
 import com.estebanmm13.pytra_api.auth.security.CurrentUserResolver;
-import com.estebanmm13.pytra_api.auth.security.ExchangeCodeIssuer;
 import com.estebanmm13.pytra_api.config.UrlNormalizer;
 import com.estebanmm13.pytra_api.error.InvalidTokenException;
 import com.estebanmm13.pytra_api.error.SteamIntegrationException;
 import com.estebanmm13.pytra_api.steamsync.client.SteamWebApiClient;
+import com.estebanmm13.pytra_api.steamsync.dto.SteamLinkCompleteRequestDto;
 import com.estebanmm13.pytra_api.steamsync.openid.SteamOpenIdService;
 import com.estebanmm13.pytra_api.steamsync.service.SteamLinkService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,6 +18,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -31,8 +31,11 @@ import java.util.Map;
  * "Conectar Steam" para un usuario que YA tiene sesión en Pytra — no es un
  * método de login alternativo (a diferencia de Google). El userId viaja a
  * través de la redirección externa a steamcommunity.com dentro de un token
- * de estado de un solo uso (SteamLinkState), nunca en claro, para que nadie
- * pueda enlazar su propia cuenta Steam a la sesión de otro usuario.
+ * de estado de un solo uso (SteamLinkState), nunca en claro.
+ *
+ * <p>The state alone does not prove who is at the browser: it can be sent to someone else. So the callback only
+ * verifies the Steam account and hands out a one-time code; the link is made at {@code /complete}, authenticated,
+ * and only for the user who started the flow. The flow never issues a session.
  */
 @Slf4j
 @RestController
@@ -42,10 +45,8 @@ public class SteamOpenIdController {
 
     private static final String CALLBACK_PATH = "/api/v1/integrations/steam/callback";
 
-    /** Fixed error values sent to the client callback (the client maps them to messages). */
+    /** Fixed error value sent to the client callback (the client maps it to a message). */
     static final String LINK_FAILED_ERROR = "steam_link_failed";
-    static final String ALREADY_LINKED_ERROR = "steam_account_already_linked";
-    static final String SYNC_IN_PROGRESS_ERROR = "steam_sync_in_progress";
 
     private String publicApiUrl;
 
@@ -53,8 +54,6 @@ public class SteamOpenIdController {
     private final SteamOpenIdService steamOpenIdService;
     private final SteamLinkService steamLinkService;
     private final SteamWebApiClient steamWebApiClient;
-    private final ExchangeCodeIssuer exchangeCodeIssuer;
-    private final UserRepository userRepository;
     private final ClientRedirects clientRedirects;
 
     @Value("${app.public-api-url}")
@@ -103,7 +102,7 @@ public class SteamOpenIdController {
 
     /**
      * Always ends in a redirect to the client callback, never in a raw error page on the API
-     * domain: any failure (bad state, failed verification, Steam down, account taken) maps to a
+     * domain: any failure (bad state, failed verification, Steam down) maps to a
      * fixed {@code error} value. {@code next=steam} makes the client land back on /steam.
      */
     @GetMapping("/callback")
@@ -126,35 +125,37 @@ public class SteamOpenIdController {
                 return redirectToFrontendWithError(mobile, LINK_FAILED_ERROR);
             }
 
-            steamLinkService.upsertLink(userId, steamId64, fetchPersonaName(steamId64));
-
-            User user = userRepository.findById(userId).orElseThrow();
-            String rawCode = exchangeCodeIssuer.issueFor(user, null);
-
+            String linkCode = steamLinkService.createLinkCode(userId, steamId64);
             return ResponseEntity.status(HttpStatus.FOUND)
-                    .location(URI.create(clientRedirects.callbackWithCode(mobile, rawCode, ClientRedirects.NEXT_STEAM)))
+                    .location(URI.create(clientRedirects.callbackWithSteamLinkCode(mobile, linkCode)))
                     .build();
 
         } catch (InvalidTokenException e) {
             log.warn("Steam link callback rejected: {}", e.getMessage());
             return redirectToFrontendWithError(mobile, LINK_FAILED_ERROR);
-        } catch (SteamIntegrationException e) {
-            log.warn("Steam link callback rejected: {}", e.getCode());
-            return redirectToFrontendWithError(mobile, switch (e.getCode()) {
-                case SteamIntegrationException.ACCOUNT_ALREADY_LINKED -> ALREADY_LINKED_ERROR;
-                // Switching to another Steam account while a sync of the current one is running.
-                case SteamIntegrationException.SYNC_IN_PROGRESS -> SYNC_IN_PROGRESS_ERROR;
-                default -> LINK_FAILED_ERROR;
-            });
-        } catch (DataIntegrityViolationException e) {
-            // Lost a race on uq_steam_links_steam_id against another user linking the same account.
-            log.warn("Steam link callback rejected: Steam account already linked (concurrent)");
-            return redirectToFrontendWithError(mobile, ALREADY_LINKED_ERROR);
         } catch (Exception e) {
             // Class name only: HTTP-layer messages may include Steam URLs.
             log.warn("Steam link callback failed: {}", e.getClass().getSimpleName());
             return redirectToFrontendWithError(mobile, LINK_FAILED_ERROR);
         }
+    }
+
+    /**
+     * Paso 3, autenticado: el cliente devuelve el {@code linkCode} del callback con su propia sesión.
+     * 400 if the code is invalid, used, expired or of another user; 409 STEAM_ACCOUNT_ALREADY_LINKED or
+     * SYNC_IN_PROGRESS (switching to another Steam account while a sync of the current one is running).
+     */
+    @PostMapping("/complete")
+    public ResponseEntity<Void> complete(@Valid @RequestBody SteamLinkCompleteRequestDto request) {
+        Long userId = currentUserResolver.getCurrentUserId();
+        String steamId64 = steamLinkService.consumeLinkCode(userId, request.code());
+        try {
+            steamLinkService.upsertLink(userId, steamId64, fetchPersonaName(steamId64));
+        } catch (DataIntegrityViolationException e) {
+            // Lost a race on uq_steam_links_steam_id against another user linking the same account.
+            throw SteamIntegrationException.accountAlreadyLinked();
+        }
+        return ResponseEntity.noContent().build();
     }
 
     /** Persona name is cosmetic: never let a missing/invalid API key or a Steam outage break linking. */

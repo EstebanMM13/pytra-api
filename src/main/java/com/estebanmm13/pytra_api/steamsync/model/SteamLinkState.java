@@ -35,4 +35,11 @@ public class SteamLinkState {
     private LocalDateTime expiresAt;
 
     private LocalDateTime consumedAt;
+
+    /**
+     * Null on the state that starts the flow. Set on the one-time code issued once Steam verified the account:
+     * the link is only made when {@link #userId}, signed in, sends that code back.
+     */
+    @Column(length = 20)
+    private String steamId;
 }

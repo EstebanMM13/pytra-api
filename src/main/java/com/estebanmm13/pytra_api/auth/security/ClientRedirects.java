@@ -42,16 +42,20 @@ public class ClientRedirects {
     }
 
     /**
-     * Same as {@link #callbackWithCode(boolean, String)} plus a {@code next} hint telling the client
+     * Same as {@link #callbackWithError(boolean, String)} plus a {@code next} hint telling the client
      * where to land afterwards. Callers pass a fixed server-side constant (e.g. {@link #NEXT_STEAM}),
      * and the client only honours whitelisted values, so this is not an open redirect either.
      */
-    public String callbackWithCode(boolean mobile, String code, String next) {
-        return build(mobile, "code", code, next);
-    }
-
     public String callbackWithError(boolean mobile, String error, String next) {
         return build(mobile, "error", error, next);
+    }
+
+    /**
+     * End of the Steam link flow. Not {@code code}: this one signs nobody in, it only lets the user who started
+     * the flow confirm the link with their own session.
+     */
+    public String callbackWithSteamLinkCode(boolean mobile, String linkCode) {
+        return build(mobile, "linkCode", linkCode, NEXT_STEAM);
     }
 
     private String build(boolean mobile, String param, String value, String next) {
