@@ -64,7 +64,7 @@ class StatsGameRankingsTest {
                 new GameLabel(1L, "Alpha", null), new GameLabel(2L, "Bravo", null),
                 new GameLabel(3L, "Charlie", null), new GameLabel(4L, "Delta", null),
                 new GameLabel(UNCONFIRMED, "Imported", null)));
-        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(runs);
+        when(experienceRepository.findStatsRunsByUserId(USER_ID)).thenReturn(runs);
         when(experienceRepository.totalsGroupedByGameId(USER_ID)).thenReturn(runTotals);
         when(onlinePlaytimeRepository.findRowsByUserId(USER_ID)).thenReturn(onlineRows);
         when(diaryEntryGameRepository.findPlayedDaysByUserId(USER_ID)).thenReturn(diaryDays);

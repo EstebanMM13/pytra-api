@@ -93,6 +93,18 @@ public class Experience {
     private LocalDateTime createdAt;
 
     /**
+     * A detached run without its texts, for the statistics queries of ExperienceRepository. Never save it: the
+     * null texts would erase the stored ones.
+     */
+    public Experience(Long id, Long userId, Long gameId, String runLabel, Integer year, ExperienceStatus status,
+                      BigDecimal rating, Double hours, LocalDate startDate, LocalDate endDate, Platform platform,
+                      Boolean platinum, Boolean fullCompletion, Boolean replay, Boolean postgame,
+                      LocalDate postgameEndDate, LocalDateTime updatedAt, LocalDateTime createdAt) {
+        this(id, userId, gameId, runLabel, year, status, rating, hours, startDate, endDate, platform, platinum,
+                fullCompletion, replay, postgame, postgameEndDate, null, null, null, null, updatedAt, createdAt);
+    }
+
+    /**
      * True while the user is playing the run: in progress, or completed with its postgame still going. The
      * diary, the platform sync and "playing now" treat these runs alike.
      */

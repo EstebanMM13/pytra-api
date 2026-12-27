@@ -17,6 +17,20 @@ import java.util.Optional;
 
 @Repository
 public interface ExperienceRepository extends JpaRepository<Experience, Long> {
+    /**
+     * The runs of a user for the statistics: read-only copies without the texts (summary, pros, cons, notes),
+     * which no statistic uses and are most of a run's size. Each query returns new instances, so runs of two
+     * queries must be matched by id, never by identity.
+     */
+    String STATS_RUNS = """
+            SELECT new com.estebanmm13.pytra_api.experiences.model.Experience(
+                       e.id, e.userId, e.gameId, e.runLabel, e.year, e.status, e.rating, e.hours, e.startDate,
+                       e.endDate, p, e.platinum, e.fullCompletion, e.replay, e.postgame, e.postgameEndDate,
+                       e.updatedAt, e.createdAt)
+            FROM Experience e JOIN e.platform p
+            WHERE e.userId = :userId
+            """;
+
     // Lists fetch the (eager) platform in the same query instead of one extra select per distinct platform.
     @EntityGraph(attributePaths = "platform")
     List<Experience> findAllByGameIdAndUserId(Long gameId, Long userId);
@@ -61,10 +75,16 @@ public interface ExperienceRepository extends JpaRepository<Experience, Long> {
     ExperienceTotals totalsByUserId(@Param("userId") Long userId);
     @EntityGraph(attributePaths = "platform")
     List<Experience> findAllByUserId(Long userId);
-    @EntityGraph(attributePaths = "platform")
-    List<Experience> findAllByUserIdAndStatusIn(Long userId, Collection<ExperienceStatus> statuses);
-    @EntityGraph(attributePaths = "platform")
-    List<Experience> findAllByUserIdAndRatingIsNotNullOrderByRatingDesc(Long userId);
+    /** See {@link #STATS_RUNS}: without texts, not to be saved. */
+    @Query(STATS_RUNS)
+    List<Experience> findStatsRunsByUserId(@Param("userId") Long userId);
+    /** See {@link #STATS_RUNS}: without texts, not to be saved. */
+    @Query(STATS_RUNS + " AND e.status IN :statuses")
+    List<Experience> findStatsRunsByUserIdAndStatusIn(@Param("userId") Long userId,
+                                                      @Param("statuses") Collection<ExperienceStatus> statuses);
+    /** See {@link #STATS_RUNS}: without texts, not to be saved. */
+    @Query(STATS_RUNS + " AND e.rating IS NOT NULL ORDER BY e.rating DESC")
+    List<Experience> findRatedStatsRunsByUserId(@Param("userId") Long userId);
 
     /**
      * A page of the all-time runs list, newest first: by the run's start (its end when it has no start), the

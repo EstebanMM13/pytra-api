@@ -168,7 +168,7 @@ public class StatsInsightsServiceImpl implements StatsInsightsService {
     @Transactional(readOnly = true)
     public PlayFactsDto getPlayFacts(Long userId) {
         List<PlayFactsDto.RunFact> runs = new ArrayList<>();
-        List<Experience> allRuns = experienceRepository.findAllByUserId(userId);
+        List<Experience> allRuns = experienceRepository.findStatsRunsByUserId(userId);
         RunHours runHours = RunHours.of(allRuns, diaryEntryGameRepository.sumCountedRunHoursByDay(userId),
                 LocalDate.now(clock));
         for (Experience run : allRuns) {

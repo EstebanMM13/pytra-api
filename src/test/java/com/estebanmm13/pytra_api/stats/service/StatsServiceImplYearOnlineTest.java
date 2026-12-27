@@ -41,7 +41,7 @@ class StatsServiceImplYearOnlineTest {
 
     @Test
     void byYearAddsOnlineDiaryHoursAndListsOnlineOnlyYears() {
-        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of(
+        when(experienceRepository.findStatsRunsByUserId(USER_ID)).thenReturn(List.of(
                 run(1L, 2024, 10.0, new BigDecimal("8")),
                 run(1L, 2022, 4.0, null)));
         when(diaryEntryGameRepository.sumCountedOnlineHoursByYear(USER_ID)).thenReturn(List.of(
@@ -64,7 +64,7 @@ class StatsServiceImplYearOnlineTest {
 
     @Test
     void yearsIncludeYearsWithOnlyOnlineDiaryHours() {
-        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of(run(1L, 2021, 1.0, null)));
+        when(experienceRepository.findStatsRunsByUserId(USER_ID)).thenReturn(List.of(run(1L, 2021, 1.0, null)));
         when(diaryEntryGameRepository.sumCountedOnlineHoursByYear(USER_ID)).thenReturn(List.of(
                 new OnlineDiaryYearHours(2025, new BigDecimal("1")),
                 new OnlineDiaryYearHours(2021, new BigDecimal("1"))));
@@ -74,7 +74,7 @@ class StatsServiceImplYearOnlineTest {
 
     @Test
     void yearSummaryAddsOnlineHoursToTotalAndMonthsButNotToRunCounts() {
-        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of(
+        when(experienceRepository.findStatsRunsByUserId(USER_ID)).thenReturn(List.of(
                 Experience.builder().id(100L).gameId(1L).runLabel("Story").status(ExperienceStatus.COMPLETADO)
                         .hours(10.0).endDate(LocalDate.of(2024, 3, 10)).build()));
         when(gameRepository.findAllByUserIdWithSagaAndGenres(USER_ID)).thenReturn(List.of(

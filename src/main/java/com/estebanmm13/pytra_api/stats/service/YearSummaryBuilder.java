@@ -53,7 +53,7 @@ final class YearSummaryBuilder {
 
     YearSummaryDto build(Long userId, int year) {
         requireValidYear(year);
-        List<Experience> allExperiences = experienceRepository.findAllByUserId(userId);
+        List<Experience> allExperiences = experienceRepository.findStatsRunsByUserId(userId);
         // Finished (credits or abandonment) in the year: completed, abandoned and the rating.
         List<Experience> experiences = allExperiences.stream()
                 .filter(experience -> Objects.equals(ExperiencePeriod.yearOf(experience), year))

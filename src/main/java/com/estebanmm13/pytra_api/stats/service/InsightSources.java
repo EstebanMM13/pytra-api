@@ -52,7 +52,13 @@ final class InsightSources {
     /** What the user played in {@code year} (validated), with the year summary's rules. */
     YearPlay yearPlay(Long userId, int year) {
         StatsServiceImpl.requireValidYear(year);
-        return YearPlay.of(year, experienceRepository.findAllByUserId(userId),
+        return yearPlay(userId, year, experienceRepository.findStatsRunsByUserId(userId));
+    }
+
+    /** Same, over runs already loaded: {@link YearPlay} knows a run by identity, so the caller must reuse them. */
+    YearPlay yearPlay(Long userId, int year, List<Experience> allRuns) {
+        StatsServiceImpl.requireValidYear(year);
+        return YearPlay.of(year, allRuns,
                 diaryEntryGameRepository.sumCountedRunHoursByDay(userId),
                 diaryEntryGameRepository.sumCountedOnlineHoursByYearAndGame(userId), LocalDate.now(clock));
     }
@@ -134,7 +140,7 @@ final class InsightSources {
 
     /** Every run of the user, or only those of {@code year} (ExperiencePeriod year rule). */
     List<Experience> runsInScope(Long userId, Integer year) {
-        List<Experience> runs = experienceRepository.findAllByUserId(userId);
+        List<Experience> runs = experienceRepository.findStatsRunsByUserId(userId);
         if (year == null) {
             return runs;
         }

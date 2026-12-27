@@ -59,7 +59,7 @@ class StatsRunHoursByPeriodTest {
             .platform(TestPlatforms.PS5).platinum(false).fullCompletion(false).replay(false).build();
 
     private void givenRuns(Experience... runs) {
-        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of(runs));
+        when(experienceRepository.findStatsRunsByUserId(USER_ID)).thenReturn(List.of(runs));
         when(gameRepository.findAllByUserIdWithSagaAndGenres(USER_ID)).thenReturn(List.of(
                 Game.builder().id(10L).name("Saros").build()));
     }

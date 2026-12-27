@@ -41,7 +41,7 @@ class StatsServiceImplOnlineTest {
     @Test
     void topRatedMergesRunsAndOnlineEntriesByRating() {
         when(gameRepository.findLabelsByUserId(USER_ID)).thenReturn(List.of(label(1L, "Story"), label(2L, "Arena")));
-        when(experienceRepository.findAllByUserIdAndRatingIsNotNullOrderByRatingDesc(USER_ID)).thenReturn(List.of(
+        when(experienceRepository.findRatedStatsRunsByUserId(USER_ID)).thenReturn(List.of(
                 Experience.builder().id(10L).gameId(1L).runLabel("First").rating(new BigDecimal("9.00")).build(),
                 Experience.builder().id(11L).gameId(1L).runLabel("Replay").rating(new BigDecimal("7.00")).build()));
         when(onlinePlaytimeRepository.findAllByUserIdAndGeneralRatingIsNotNull(USER_ID)).thenReturn(List.of(
@@ -61,7 +61,7 @@ class StatsServiceImplOnlineTest {
     @Test
     void topRatedRespectsTheLimitAfterMerging() {
         when(gameRepository.findLabelsByUserId(USER_ID)).thenReturn(List.of(label(1L, "Story"), label(2L, "Arena")));
-        when(experienceRepository.findAllByUserIdAndRatingIsNotNullOrderByRatingDesc(USER_ID)).thenReturn(List.of(
+        when(experienceRepository.findRatedStatsRunsByUserId(USER_ID)).thenReturn(List.of(
                 Experience.builder().id(10L).gameId(1L).runLabel("First").rating(new BigDecimal("6")).build()));
         when(onlinePlaytimeRepository.findAllByUserIdAndGeneralRatingIsNotNull(USER_ID)).thenReturn(List.of(
                 OnlinePlaytime.builder().gameId(2L).totalHours(1.0).generalRating(new BigDecimal("10")).build()));

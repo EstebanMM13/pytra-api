@@ -38,7 +38,7 @@ class StatsServiceImplInProgressTest {
         Experience postgame = run(2L, ExperienceStatus.COMPLETADO, true, LocalDate.of(2026, 10, 1));
         Experience finished = run(3L, ExperienceStatus.COMPLETADO, false, LocalDate.of(2026, 10, 5));
         Experience postgameEnded = run(4L, ExperienceStatus.COMPLETADO, null, LocalDate.of(2026, 10, 6));
-        when(experienceRepository.findAllByUserIdAndStatusIn(eq(USER_ID), any()))
+        when(experienceRepository.findStatsRunsByUserIdAndStatusIn(eq(USER_ID), any()))
                 .thenReturn(List.of(playing, postgame, finished, postgameEnded));
 
         List<InProgressExperienceDto> result = service.getInProgress(USER_ID);

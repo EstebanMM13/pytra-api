@@ -41,7 +41,7 @@ final class PlatformInsights {
 
     PlatformStatsDto platforms(Long userId, Integer year) {
         requireValidYearIfPresent(year);
-        List<Experience> runs = experienceRepository.findAllByUserId(userId);
+        List<Experience> runs = experienceRepository.findStatsRunsByUserId(userId);
         List<OnlinePlaytime> onlinePlaytimes = onlinePlaytimeRepository.findAllByUserId(userId);
         List<OnlineDiaryYearGameHours> onlineDiary = diaryEntryGameRepository.sumCountedOnlineHoursByYearAndGame(userId);
         RunHours runHours = RunHours.of(runs, diaryEntryGameRepository.sumCountedRunHoursByDay(userId), LocalDate.now(clock));

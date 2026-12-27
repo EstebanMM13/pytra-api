@@ -143,7 +143,7 @@ public class StatsServiceImpl implements StatsService {
      */
     @Override
     public List<YearStatDto> getByYear(Long userId) {
-        List<Experience> runs = experienceRepository.findAllByUserId(userId);
+        List<Experience> runs = experienceRepository.findStatsRunsByUserId(userId);
         SortedMap<Integer, List<Experience>> runsByYear = experiencesByYear(runs);
         RunHours runHours = runHours(userId, runs);
         Map<Integer, Double> onlineByYear = onlineDiaryHoursByYear(userId);
@@ -174,7 +174,7 @@ public class StatsServiceImpl implements StatsService {
     @Override
     public List<Integer> getYears(Long userId) {
         SortedSet<Integer> years = new TreeSet<>(Comparator.reverseOrder());
-        List<Experience> runs = experienceRepository.findAllByUserId(userId);
+        List<Experience> runs = experienceRepository.findStatsRunsByUserId(userId);
         years.addAll(experiencesByYear(runs).keySet());
         years.addAll(runHours(userId, runs).years());
         years.addAll(onlineDiaryHoursByYear(userId).keySet());
@@ -275,7 +275,7 @@ public class StatsServiceImpl implements StatsService {
 
         // In progress, plus completed runs whose postgame is still being played.
         List<Experience> experiences = new ArrayList<>(experienceRepository
-                .findAllByUserIdAndStatusIn(userId, List.of(ExperienceStatus.EN_CURSO, ExperienceStatus.COMPLETADO))
+                .findStatsRunsByUserIdAndStatusIn(userId, List.of(ExperienceStatus.EN_CURSO, ExperienceStatus.COMPLETADO))
                 .stream().filter(Experience::isBeingPlayed).toList());
         // Most recently started first; undated runs last, most recently edited first.
         experiences.sort(Comparator
@@ -359,7 +359,7 @@ public class StatsServiceImpl implements StatsService {
         Map<Long, String> gameNames = gameNamesById(userId);
 
         List<TopRatedExperienceDto> result = new ArrayList<>();
-        for (Experience experience : experienceRepository.findAllByUserIdAndRatingIsNotNullOrderByRatingDesc(userId)) {
+        for (Experience experience : experienceRepository.findRatedStatsRunsByUserId(userId)) {
             result.add(new TopRatedExperienceDto(
                     experience.getGameId(),
                     gameNames.getOrDefault(experience.getGameId(), "Unknown"),
@@ -422,7 +422,7 @@ public class StatsServiceImpl implements StatsService {
     private Map<Long, Double> hoursByGameId(Long userId, Integer year) {
         if (year != null) {
             requireValidYear(year);
-            YearPlay play = YearPlay.of(year, experienceRepository.findAllByUserId(userId),
+            YearPlay play = YearPlay.of(year, experienceRepository.findStatsRunsByUserId(userId),
                     diaryEntryGameRepository.sumCountedRunHoursByDay(userId),
                     diaryEntryGameRepository.sumCountedOnlineHoursByYearAndGame(userId), LocalDate.now(clock));
             return play.hoursByGame();

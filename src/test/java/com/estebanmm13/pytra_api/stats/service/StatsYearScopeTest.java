@@ -77,7 +77,7 @@ class StatsYearScopeTest {
     @BeforeEach
     void setUp() {
         // Game 30 (Dota) is online only: 40 h all time, 4 h of them in the 2026 diary and 36 h in 2024.
-        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of(zelda2025, zelda2026, destiny2024));
+        when(experienceRepository.findStatsRunsByUserId(USER_ID)).thenReturn(List.of(zelda2025, zelda2026, destiny2024));
         when(experienceRepository.sumHoursGroupedByGameId(USER_ID)).thenReturn(List.of(
                 new Object[]{10L, 30.0}, new Object[]{20L, 5.0}));
         when(experienceRepository.totalsGroupedByGameId(USER_ID)).thenReturn(List.of(

@@ -38,7 +38,7 @@ public class GameExperienceStatsCalculator {
      */
     public Map<Long, GameExperienceStats> byGame(Long userId) {
         Map<Long, List<Experience>> grouped = new HashMap<>();
-        for (Experience experience : experienceRepository.findAllByUserId(userId)) {
+        for (Experience experience : experienceRepository.findStatsRunsByUserId(userId)) {
             grouped.computeIfAbsent(experience.getGameId(), id -> new ArrayList<>()).add(experience);
         }
         Map<Long, OnlinePlaytime> onlineByGame = new HashMap<>();

@@ -95,7 +95,7 @@ class StatsInsightsServiceImplTest {
 
     @Test
     void platformsCountTheirTriedRunsApartFromTheCompletedOnes() {
-        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of(
+        when(experienceRepository.findStatsRunsByUserId(USER_ID)).thenReturn(List.of(
                 run(1L, TestPlatforms.PC, ExperienceStatus.COMPLETADO, "9", 10.0, 2024),
                 run(2L, TestPlatforms.PC, ExperienceStatus.PROBADO, null, 1.0, 2024),
                 run(3L, TestPlatforms.PC, ExperienceStatus.PROBADO, null, 0.5, 2023)));
@@ -112,7 +112,7 @@ class StatsInsightsServiceImplTest {
 
     @Test
     void platformsSplitOnlineHoursEvenlyAndKeepUnassignedApart() {
-        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of(
+        when(experienceRepository.findStatsRunsByUserId(USER_ID)).thenReturn(List.of(
                 run(1L, TestPlatforms.PC, ExperienceStatus.COMPLETADO, "9", 10.0, 2024),
                 run(1L, TestPlatforms.PC, ExperienceStatus.ABANDONADO, "6", 2.0, 2023),
                 run(2L, TestPlatforms.SWITCH, ExperienceStatus.COMPLETADO, null, 5.0, null)));
@@ -163,7 +163,7 @@ class StatsInsightsServiceImplTest {
     void aYearsOnlineHoursGoToThePlatformsTheDiaryLinesNameNotToEveryOnlinePlatform() {
         // An online playtime listing three platforms, played in 2024 only on PS5: the lines that name it,
         // and the lines that name none, follow the platforms named that year.
-        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of());
+        when(experienceRepository.findStatsRunsByUserId(USER_ID)).thenReturn(List.of());
         when(onlinePlaytimeRepository.findAllByUserId(USER_ID)).thenReturn(List.of(
                 online(3L, 30.0, TestPlatforms.PC, TestPlatforms.PS5, TestPlatforms.SWITCH)));
         when(diaryEntryGameRepository.sumCountedOnlineHoursByYearAndGame(USER_ID)).thenReturn(List.of(
@@ -196,7 +196,7 @@ class StatsInsightsServiceImplTest {
     void platformsUseTheUsersOnlineBreakdownAndLeaveTheRestUnassigned() {
         OnlinePlaytime gta = online(3L, 20.0, TestPlatforms.PC, TestPlatforms.PS5, TestPlatforms.SWITCH);
         gta.getPlatformHours().putAll(Map.of(TestPlatforms.PC.getId(), 4.0, TestPlatforms.PS5.getId(), 12.0));
-        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of());
+        when(experienceRepository.findStatsRunsByUserId(USER_ID)).thenReturn(List.of());
         when(onlinePlaytimeRepository.findAllByUserId(USER_ID)).thenReturn(List.of(gta));
         when(diaryEntryGameRepository.sumCountedOnlineHoursByYearAndGame(USER_ID)).thenReturn(List.of(
                 new OnlineDiaryYearGameHours(2024, 3L, new BigDecimal("10"))));
@@ -237,7 +237,7 @@ class StatsInsightsServiceImplTest {
     void anOnlineBreakdownAboveALoweredTotalIsScaledDown() {
         OnlinePlaytime lowered = online(3L, 5.0, TestPlatforms.PC, TestPlatforms.PS5);
         lowered.getPlatformHours().putAll(Map.of(TestPlatforms.PC.getId(), 4.0, TestPlatforms.PS5.getId(), 6.0));
-        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of());
+        when(experienceRepository.findStatsRunsByUserId(USER_ID)).thenReturn(List.of());
         when(onlinePlaytimeRepository.findAllByUserId(USER_ID)).thenReturn(List.of(lowered));
         when(diaryEntryGameRepository.sumCountedOnlineHoursByYearAndGame(USER_ID)).thenReturn(List.of());
 
@@ -250,7 +250,7 @@ class StatsInsightsServiceImplTest {
 
     @Test
     void platformsForAYearStillNameThePlatformsOfOtherYearsInTheYearlyBreakdown() {
-        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of(
+        when(experienceRepository.findStatsRunsByUserId(USER_ID)).thenReturn(List.of(
                 run(1L, TestPlatforms.PC, ExperienceStatus.COMPLETADO, "9", 10.0, 2024),
                 run(2L, TestPlatforms.SWITCH, ExperienceStatus.COMPLETADO, "7", 4.0, 2023)));
         when(onlinePlaytimeRepository.findAllByUserId(USER_ID)).thenReturn(List.of());
@@ -367,7 +367,7 @@ class StatsInsightsServiceImplTest {
         Experience timed = dated(1L, ExperienceStatus.COMPLETADO, "9", 12.5, null, "2023-12-20", "2024-01-04", false);
         Experience untimed = dated(1L, ExperienceStatus.ABANDONADO, null, 3.0, null, "2022-05-01", "2022-05-03", false);
         Experience undated = run(2L, TestPlatforms.SWITCH, ExperienceStatus.COMPLETADO, null, 0.0, null);
-        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of(undated, untimed, timed));
+        when(experienceRepository.findStatsRunsByUserId(USER_ID)).thenReturn(List.of(undated, untimed, timed));
         when(onlinePlaytimeRepository.findAllByUserId(USER_ID)).thenReturn(List.of(
                 online(3L, 10.0, TestPlatforms.PS5, TestPlatforms.PC)));
         when(diaryEntryGameRepository.sumCountedOnlineHoursByYearAndGame(USER_ID)).thenReturn(List.of(
@@ -413,7 +413,7 @@ class StatsInsightsServiceImplTest {
         platinum.setFullCompletion(true);
         platinum.setPostgame(true);
         Experience playing = run(2L, TestPlatforms.PC, ExperienceStatus.EN_CURSO, null, 1.0, 2026);
-        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of(plain, platinum, playing));
+        when(experienceRepository.findStatsRunsByUserId(USER_ID)).thenReturn(List.of(plain, platinum, playing));
         OnlinePlaytime online = online(3L, 10.0, TestPlatforms.PS5);
         online.setPlatinum(true);
         when(onlinePlaytimeRepository.findAllByUserId(USER_ID)).thenReturn(List.of(online));
@@ -450,7 +450,7 @@ class StatsInsightsServiceImplTest {
 
     @Test
     void triedRunsHaveTheirOwnCountAndStayOutOfTheFinishOutcomes() {
-        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of(
+        when(experienceRepository.findStatsRunsByUserId(USER_ID)).thenReturn(List.of(
                 dated(1L, ExperienceStatus.COMPLETADO, "8", 20.0, 2024, "2024-01-01", "2024-01-11", false),
                 dated(2L, ExperienceStatus.PROBADO, null, 1.0, 2024, "2024-02-01", "2024-02-01", false),
                 dated(3L, ExperienceStatus.PROBADO, null, 0.5, 2024, null, null, true)));
@@ -480,7 +480,7 @@ class StatsInsightsServiceImplTest {
         Experience longer = dated(1L, ExperienceStatus.COMPLETADO, null, 8.0, 2024, "2024-01-01", "2024-01-01", false);
         Experience unknown = dated(2L, ExperienceStatus.COMPLETADO, null, 0.0, 2024, "2024-01-02", "2024-01-02", false);
         Experience shorter = dated(1L, ExperienceStatus.COMPLETADO, null, 0.75, 2024, "2024-01-03", "2024-01-03", false);
-        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of(longer, unknown, shorter));
+        when(experienceRepository.findStatsRunsByUserId(USER_ID)).thenReturn(List.of(longer, unknown, shorter));
         stubGenres();
 
         CompletionStatsDto.TimeToFinish time = service.getCompletion(USER_ID, null).timeToFinish();
@@ -495,7 +495,7 @@ class StatsInsightsServiceImplTest {
     void completionMeasuresTimeToFinishAbandonmentAndHoursBuckets() {
         Experience sameDay = dated(1L, ExperienceStatus.COMPLETADO, "9", 5.0, 2024, "2024-01-01", "2024-01-01", false);
         Experience twoMonths = dated(2L, ExperienceStatus.COMPLETADO, "7", 40.0, 2024, "2024-01-01", "2024-03-01", true);
-        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of(
+        when(experienceRepository.findStatsRunsByUserId(USER_ID)).thenReturn(List.of(
                 sameDay,
                 twoMonths,
                 dated(1L, ExperienceStatus.COMPLETADO, null, 12.0, 2024, "2024-02-01", "2024-02-11", false),
@@ -552,7 +552,7 @@ class StatsInsightsServiceImplTest {
 
     @Test
     void completionOfAYearWithoutTimedRunsHasEmptyTimeToFinish() {
-        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of(
+        when(experienceRepository.findStatsRunsByUserId(USER_ID)).thenReturn(List.of(
                 dated(1L, ExperienceStatus.COMPLETADO, "10", 100.0, 2023, "2023-01-01", null, false),
                 dated(1L, ExperienceStatus.COMPLETADO, "8", 1.0, 2024, "2024-01-01", "2024-01-03", false)));
         stubGenres();
@@ -580,7 +580,7 @@ class StatsInsightsServiceImplTest {
 
     @Test
     void ratingsProfileRatedRunsByGenreAndPlatform() {
-        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of(
+        when(experienceRepository.findStatsRunsByUserId(USER_ID)).thenReturn(List.of(
                 run(1L, TestPlatforms.PC, ExperienceStatus.COMPLETADO, "10", 1.0, 2024),
                 run(1L, TestPlatforms.PC, ExperienceStatus.COMPLETADO, "8.5", 1.0, 2024),
                 run(2L, TestPlatforms.PS5, ExperienceStatus.ABANDONADO, "6", 1.0, 2024),
@@ -623,7 +623,7 @@ class StatsInsightsServiceImplTest {
 
     @Test
     void ratingsOfNothingRatedAreNull() {
-        when(experienceRepository.findAllByUserId(USER_ID)).thenReturn(List.of());
+        when(experienceRepository.findStatsRunsByUserId(USER_ID)).thenReturn(List.of());
 
         RatingStatsDto ratings = service.getRatings(USER_ID, null);
 

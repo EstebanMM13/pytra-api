@@ -51,7 +51,8 @@ final class GameRankingInsights {
      */
     GameRankingsDto rankings(Long userId, int limit, Integer year) {
         int cap = clampLimit(limit);
-        YearPlay play = year != null ? sources.yearPlay(userId, year) : null;
+        List<Experience> allRuns = experienceRepository.findStatsRunsByUserId(userId);
+        YearPlay play = year != null ? sources.yearPlay(userId, year, allRuns) : null;
         List<GameFacts> allTimeFacts = sources.confirmedGameFacts(userId);
         List<GameFacts> facts = play != null ? sources.confirmedGameFacts(userId, play) : allTimeFacts;
         Set<Long> confirmed = new HashSet<>();
@@ -61,7 +62,7 @@ final class GameRankingInsights {
             names.put(label.id(), label.name());
         }
         Map<Long, List<Experience>> runsByGame = new LinkedHashMap<>();
-        for (Experience run : experienceRepository.findAllByUserId(userId)) {
+        for (Experience run : allRuns) {
             if (confirmed.contains(run.getGameId())) {
                 runsByGame.computeIfAbsent(run.getGameId(), id -> new ArrayList<>()).add(run);
             }
