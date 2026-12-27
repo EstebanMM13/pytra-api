@@ -7,5 +7,5 @@ import java.util.List;
 
 public interface GenreService {
     List<GenreResponseDto> findAllGenres();
-    GenreCreationResult createIfMissing(GenreRequestDto genreRequestDto);
+    GenreCreationResult createIfMissing(Long userId, GenreRequestDto genreRequestDto);
 }

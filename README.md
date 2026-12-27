@@ -71,6 +71,9 @@ Only variable names are listed here. Never commit real values.
 | `PLATFORMS_MAX_TOTAL` | No | `200` | Cap on the global platform catalog (seeded entries included); new entries beyond it get `409 PLATFORM_CATALOG_FULL` |
 | `PLATFORMS_CREATE_MAX_PER_WINDOW` | No | `20` | New platforms each user may create per window; extra creations get `429 PLATFORM_RATE_LIMITED` |
 | `PLATFORMS_CREATE_WINDOW` | No | `1h` | Window of that per-user limit (Spring duration syntax: `1h`, `30m`, ...) |
+| `GENRES_MAX_TOTAL` | No | `200` | Cap on the global genre catalog; new entries beyond it get `409 GENRE_CATALOG_FULL` |
+| `GENRES_CREATE_MAX_PER_WINDOW` | No | `20` | New genres each user may create per window; extra creations get `429 GENRE_RATE_LIMITED` |
+| `GENRES_CREATE_WINDOW` | No | `1h` | Window of that per-user limit |
 | `JAVA_TOOL_OPTIONS` | No | none | JVM flags set at the Railway service level; not read by the app itself. Recommended: `-Xmx256m -Xss512k -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC -XX:TieredStopAtLevel=1`. See [Runtime sizing](#runtime-sizing) |
 
 **Google Cloud Console:** the authorized redirect URI must be `{PUBLIC_API_URL}/login/oauth2/code/google`.
@@ -117,6 +120,7 @@ All jobs run in memory and assume a single instance.
 | Exchange code | Google and Steam flows end with a one-time code (valid 1 min) that the client exchanges at `POST /api/v1/auth/exchange-code` for a JWT |
 | Rate limit | Max 5 POSTs per IP per minute on `register`, `login`, `resend-verification`, `forgot-password`, `demo`; extra requests get `429`. `GET /covers/thumb` allows 300 per IP per minute. In-memory, per instance. Client IP = right-most `X-Forwarded-For` entry (the one Railway's proxy appends); paths are matched on the normalized servlet path, so `X-Forwarded-Prefix` or encoded URIs do not bypass it |
 | Platform creation | `POST /api/v1/platforms` (create-if-missing on the global catalog) is limited per user to `PLATFORMS_CREATE_MAX_PER_WINDOW` new entries per `PLATFORMS_CREATE_WINDOW` (`429 PLATFORM_RATE_LIMITED`, in-memory, per instance) and the catalog is capped at `PLATFORMS_MAX_TOTAL` entries (`409 PLATFORM_CATALOG_FULL`). Requests that resolve to an existing entry (case-insensitive name match) count toward neither |
+| Genre creation | `POST /api/v1/genres` works like platform creation, with its own `GENRES_*` limits (`429 GENRE_RATE_LIMITED`, `409 GENRE_CATALOG_FULL`) |
 | Demo | `POST /api/v1/auth/demo` returns a JWT for the `DEMO_USER_ID` account with a `demo: true` claim, valid 2 h and never refreshed (the client asks again). `DemoReadOnlyFilter` answers `403 DEMO_READ_ONLY` to any non-GET/HEAD/OPTIONS request made with it (except the public `/api/v1/auth/*` endpoints, exact paths, which ignore the caller) and to `GET /users/me/export/**`. Demo sessions get a placeholder email in `GET /users/me`, no Steam id/persona in the Steam status and no PSN account id/online ID in the PSN status. While enabled, the demo account is demo-only: password login, Google login, resend-verification, forgot-password and reset-password treat it as an unknown account. Unsetting `DEMO_USER_ID` also invalidates outstanding demo tokens |
 
 Emails go through the Brevo transactional HTTP API (`api.brevo.com/v3`) rather than SMTP, because Railway blocks outbound SMTP on non-Pro plans. Email links point to `{FRONTEND_URL}/verify-email?token=...` and `{FRONTEND_URL}/reset-password?token=...`.
@@ -212,7 +216,7 @@ Personal access tokens are read-only credentials: they authenticate **only** `GE
 | Method | Endpoint | Description |
 |---|---|---|
 | GET | `/` | List all genres |
-| POST | `/` | Create a genre if it does not exist yet |
+| POST | `/` | Create a genre if it does not exist yet (name of 1 to 50 chars; `201`, or `200` with the existing one). Limited per user and in total, see [Auth and email](#auth-and-email) |
 
 ### Platforms (`/api/v1/platforms`, global catalog)
 | Method | Endpoint | Description |

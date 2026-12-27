@@ -1,5 +1,6 @@
 package com.estebanmm13.pytra_api.games.controller;
 
+import com.estebanmm13.pytra_api.auth.security.CurrentUserResolver;
 import com.estebanmm13.pytra_api.games.dto.genre.GenreRequestDto;
 import com.estebanmm13.pytra_api.games.dto.genre.GenreResponseDto;
 import com.estebanmm13.pytra_api.games.service.genreService.GenreCreationResult;
@@ -20,6 +21,7 @@ import java.util.List;
 public class GenreController {
 
     private final GenreService genreService;
+    private final CurrentUserResolver currentUserResolver;
 
     @GetMapping()
     public ResponseEntity<List<GenreResponseDto>> findAllGenres() {
@@ -29,7 +31,8 @@ public class GenreController {
     @PostMapping()
     public ResponseEntity<GenreResponseDto> createGenre(
             @Valid @RequestBody GenreRequestDto genreRequestDto) {
-        GenreCreationResult genreCreationResult = genreService.createIfMissing(genreRequestDto);
+        GenreCreationResult genreCreationResult = genreService.createIfMissing(
+                currentUserResolver.getCurrentUserId(), genreRequestDto);
         if (genreCreationResult.getCreated()) {
             return ResponseEntity.status(HttpStatus.CREATED).body(genreCreationResult.getGenreResponseDto());
         }else  {

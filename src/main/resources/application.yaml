@@ -105,6 +105,12 @@ app:
     create-rate-limit:
       max-per-window: ${PLATFORMS_CREATE_MAX_PER_WINDOW:20}
       window: ${PLATFORMS_CREATE_WINDOW:1h}
+  # Same protection for the global genre catalog (POST /api/v1/genres).
+  genres:
+    max-total: ${GENRES_MAX_TOTAL:200}
+    create-rate-limit:
+      max-per-window: ${GENRES_CREATE_MAX_PER_WINDOW:20}
+      window: ${GENRES_CREATE_WINDOW:1h}
   # Transactional email via Brevo's HTTP API. With no API key, emails are only logged (local dev).
   mail:
     brevo-api-key: ${BREVO_API_KEY:}
