@@ -41,3 +41,4 @@ Branches: `fix/security-audit` in pytra-api and pytra-web. Delivery: ask-on-risk
 - L4 (2026-12-27) T7: `GameRankingInsights` matched the runs of two queries by identity, which only worked with managed entities; it now loads them once.
 - L5 (2026-12-27) T8: headers checked with nginx 1.30.9 on Windows (every location answers with HSTS). Not checked here: the Docker image (no Docker) and the Android build (no Android SDK), only that the XML files parse.
 - L6 (2026-12-27) T9: `npm audit` went from 23 to 11 advisories; the rest need `--force` and hang from `@capacitor/assets`, a development tool.
+- L7 (2026-12-27) Independent verifier over master...HEAD of both repos: no blockers; 49 stats and library responses equal on master and on the branch. Before deploying: API and web together, and check that production has fewer genres than `GENRES_MAX_TOTAL` (200). Native review not run: `gentle-ai` stops at `managed_assets_outdated` until the owner runs `gentle-ai sync`.
