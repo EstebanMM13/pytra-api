@@ -112,7 +112,7 @@ All jobs run in memory and assume a single instance.
 
 | Flow | Behavior |
 |---|---|
-| Register | Username 3 to 30 chars (letters, digits, `.`, `_`, `-`), stored lowercase. A verification email is sent; the link is valid for 24 h. When `ALLOWED_EMAILS` is set, only those emails can create an account (Google sign-up too) |
+| Register | Username 3 to 30 chars (letters, digits, `.`, `_`, `-`), stored lowercase. Password 8 chars or more and at most 72 bytes in UTF-8 (the BCrypt maximum; also on reset). A verification email is sent; the link is valid for 24 h. When `ALLOWED_EMAILS` is set, only those emails can create an account (Google sign-up too) |
 | Login | Identifier is an email (contains `@`) or a username. Login is refused until the email is verified |
 | Resend verification | Re-sends the verification email, with a 60 s cooldown |
 | Forgot / reset password | Reset link valid for 1 h |
