@@ -115,7 +115,7 @@ All jobs run in memory and assume a single instance.
 | Forgot / reset password | Reset link valid for 1 h |
 | Google login | OIDC with `prompt=select_account` (always shows the account chooser). Only Google-verified emails are accepted; an existing account with the same email gets linked |
 | Exchange code | Google and Steam flows end with a one-time code (valid 1 min) that the client exchanges at `POST /api/v1/auth/exchange-code` for a JWT |
-| Rate limit | Max 5 POSTs per IP per minute on `register`, `login`, `resend-verification`, `forgot-password`, `demo`; extra requests get `429`. In-memory, per instance. Client IP = right-most `X-Forwarded-For` entry (the one Railway's proxy appends); paths are matched on the normalized servlet path, so `X-Forwarded-Prefix` or encoded URIs do not bypass it |
+| Rate limit | Max 5 POSTs per IP per minute on `register`, `login`, `resend-verification`, `forgot-password`, `demo`; extra requests get `429`. `GET /covers/thumb` allows 300 per IP per minute. In-memory, per instance. Client IP = right-most `X-Forwarded-For` entry (the one Railway's proxy appends); paths are matched on the normalized servlet path, so `X-Forwarded-Prefix` or encoded URIs do not bypass it |
 | Platform creation | `POST /api/v1/platforms` (create-if-missing on the global catalog) is limited per user to `PLATFORMS_CREATE_MAX_PER_WINDOW` new entries per `PLATFORMS_CREATE_WINDOW` (`429 PLATFORM_RATE_LIMITED`, in-memory, per instance) and the catalog is capped at `PLATFORMS_MAX_TOTAL` entries (`409 PLATFORM_CATALOG_FULL`). Requests that resolve to an existing entry (case-insensitive name match) count toward neither |
 | Demo | `POST /api/v1/auth/demo` returns a JWT for the `DEMO_USER_ID` account with a `demo: true` claim, valid 2 h and never refreshed (the client asks again). `DemoReadOnlyFilter` answers `403 DEMO_READ_ONLY` to any non-GET/HEAD/OPTIONS request made with it (except the public `/api/v1/auth/*` endpoints, exact paths, which ignore the caller) and to `GET /users/me/export/**`. Demo sessions get a placeholder email in `GET /users/me`, no Steam id/persona in the Steam status and no PSN account id/online ID in the PSN status. While enabled, the demo account is demo-only: password login, Google login, resend-verification, forgot-password and reset-password treat it as an unknown account. Unsetting `DEMO_USER_ID` also invalidates outstanding demo tokens |
 
@@ -413,7 +413,7 @@ Read-only proxies used to prefill the game form; nothing is persisted. Results a
 ### Cover thumbnails (`/api/v1/covers`, public)
 | Method | Endpoint | Description |
 |---|---|---|
-| GET | `/thumb?url=&w=` | Downscaled JPEG of a Steam cover for list views, cached in memory and served with a 1-year immutable `Cache-Control`. Public because `<img>` tags can't send the token; a URL allowlist limits it to Steam's image CDNs. Errors: `400 INVALID_COVER_URL` / `INVALID_COVER_WIDTH`, `404 COVER_NOT_FOUND`, `502 COVER_UNAVAILABLE` |
+| GET | `/thumb?url=&w=` | Downscaled JPEG of a Steam cover for list views, cached in memory and served with a 1-year immutable `Cache-Control`. Public because `<img>` tags can't send the token; a URL allowlist limits it to Steam's image CDNs. Errors: `400 INVALID_COVER_URL` / `INVALID_COVER_WIDTH`, `404 COVER_NOT_FOUND`, `502 COVER_UNAVAILABLE` (also a source over 2048 px a side or 3 megapixels, or no free slot within 3 s: at most 4 are generated at once), `429` over 300 per IP per minute. The web falls back to the original image |
 
 ## Tests
 

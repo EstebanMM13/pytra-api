@@ -31,7 +31,8 @@ public class CoverThumbnailService {
     static final int MAX_CACHE_ENTRIES = 300;
     static final long MAX_CACHE_BYTES = 8L * 1024 * 1024;
     static final int MAX_CONCURRENT_GENERATIONS = 4;
-    private static final long GENERATION_SLOT_WAIT_SECONDS = 10;
+    /** Short: a waiting request holds one of the few request threads, and the web has the original cover to fall back to. */
+    static final long GENERATION_SLOT_WAIT_SECONDS = 3;
 
     private final CoverImageFetcher fetcher;
     private final Map<String, byte[]> cache = new LinkedHashMap<>(64, 0.75f, true);

@@ -12,10 +12,16 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 class CoverThumbnailServiceTest {
 
@@ -118,6 +124,46 @@ class CoverThumbnailServiceTest {
         assertThatThrownBy(() -> service.thumbnail(COVER_URL, "180"))
                 .isInstanceOf(SteamIntegrationException.class)
                 .hasMessage(SteamIntegrationException.COVER_UNAVAILABLE);
+    }
+
+    @Test
+    void acceptsSteamsLargestCapsuleButNotMorePixels() throws IOException {
+        assertThat(read(new CoverThumbnailService(uri -> png(1200, 1800)).thumbnail(COVER_URL, "180")).getHeight())
+                .isEqualTo(270);
+        // Both sides under the cap, too many pixels together.
+        CoverThumbnailService service = new CoverThumbnailService(uri -> png(2000, 2000));
+        assertThatThrownBy(() -> service.thumbnail(COVER_URL, "180"))
+                .isInstanceOf(SteamIntegrationException.class)
+                .hasMessage(SteamIntegrationException.COVER_UNAVAILABLE);
+    }
+
+    @Test
+    void aRequestWithoutAFreeSlotGivesUpSoon() throws InterruptedException {
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch busy = new CountDownLatch(CoverThumbnailService.MAX_CONCURRENT_GENERATIONS);
+        CoverThumbnailService service = new CoverThumbnailService(uri -> {
+            busy.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return png(20, 30);
+        });
+        List<Thread> holders = new ArrayList<>();
+        for (int i = 0; i < CoverThumbnailService.MAX_CONCURRENT_GENERATIONS; i++) {
+            String url = COVER_URL + "?i=" + i;
+            holders.add(Thread.ofVirtual().start(() -> service.thumbnail(url, "120")));
+        }
+        try {
+            assertThat(busy.await(5, TimeUnit.SECONDS)).isTrue();
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () ->
+                    assertThatThrownBy(() -> service.thumbnail(COVER_URL, "120"))
+                            .hasMessage(SteamIntegrationException.COVER_UNAVAILABLE));
+        } finally {
+            release.countDown();
+            for (Thread holder : holders) holder.join();
+        }
     }
 
     @Test

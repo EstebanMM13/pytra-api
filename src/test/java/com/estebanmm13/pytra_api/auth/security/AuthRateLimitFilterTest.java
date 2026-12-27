@@ -137,6 +137,28 @@ class AuthRateLimitFilterTest {
                 .isEqualTo(200);
     }
 
+    @Test
+    void coverThumbnailsHaveTheirOwnHigherLimit() throws Exception {
+        MutableClock clock = new MutableClock();
+        AuthRateLimitFilter filter = new AuthRateLimitFilter(clock);
+        Consumer<MockHttpServletRequest> thumbnail = request -> {
+            request.setMethod("GET");
+            request.setRequestURI("/api/v1/covers/thumb");
+            request.setServletPath("/api/v1/covers/thumb");
+            request.addHeader("X-Forwarded-For", "203.0.113.9");
+        };
+
+        assertThat(postTimes(filter, AuthRateLimitFilter.MAX_THUMBNAILS, thumbnail)).isEqualTo(200);
+        // A different cover (the query string) is the same bucket.
+        assertThat(post(filter, thumbnail.andThen(request -> request.setQueryString("url=other")),
+                new AtomicReference<>())).isEqualTo(429);
+        assertThat(post(filter, request -> request.addHeader("X-Forwarded-For", "203.0.113.9"),
+                new AtomicReference<>())).as("login is a separate bucket").isEqualTo(200);
+
+        clock.advance(AuthRateLimitFilter.WINDOW);
+        assertThat(post(filter, thumbnail, new AtomicReference<>())).isEqualTo(200);
+    }
+
     private static final class MutableClock extends Clock {
         private Instant now = Instant.parse("2026-01-01T00:00:00Z");
 

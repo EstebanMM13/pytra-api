@@ -24,8 +24,10 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * In-memory, per-instance abuse protection for the public auth endpoints: at most {@value #MAX_REQUESTS}
- * POSTs per client IP per endpoint in each fixed one-minute window; extra requests get 429.
+ * In-memory, per-instance abuse protection for the public endpoints; extra requests get 429. Per client IP and
+ * endpoint, in each fixed one-minute window: at most {@value #MAX_REQUESTS} POSTs to the auth ones, and at most
+ * {@value #MAX_THUMBNAILS} cover thumbnails (each uncached one costs a download, a decode and a resize; the web
+ * falls back to the original cover when one is refused).
  * <p>
  * Path: matched on {@link RequestPaths#pathWithinApplication} (servletPath + pathInfo), not on
  * {@code getRequestURI()}: ForwardedHeaderFilter rewrites the URI from the client-supplied X-Forwarded-Prefix,
@@ -41,6 +43,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class AuthRateLimitFilter extends OncePerRequestFilter {
 
     static final int MAX_REQUESTS = 5;
+    static final int MAX_THUMBNAILS = 300;
     static final Duration WINDOW = Duration.ofMinutes(1);
     private static final int CLEANUP_THRESHOLD = 10_000;
     private static final String X_FORWARDED_FOR = "X-Forwarded-For";
@@ -52,6 +55,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             "/api/v1/auth/forgot-password",
             "/api/v1/auth/demo"
     );
+    private static final String THUMBNAIL_PATH = "/api/v1/covers/thumb";
 
     private final Map<String, Window> windows = new ConcurrentHashMap<>();
     private final Clock clock;
@@ -66,8 +70,19 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !"POST".equalsIgnoreCase(request.getMethod())
-                || !LIMITED_PATHS.contains(RequestPaths.pathWithinApplication(request));
+        return maxRequests(request) == null;
+    }
+
+    /** Requests allowed per window for this method and path; null when they are not limited. */
+    private static Integer maxRequests(HttpServletRequest request) {
+        String path = RequestPaths.pathWithinApplication(request);
+        if ("POST".equalsIgnoreCase(request.getMethod()) && LIMITED_PATHS.contains(path)) {
+            return MAX_REQUESTS;
+        }
+        if ("GET".equalsIgnoreCase(request.getMethod()) && THUMBNAIL_PATH.equals(path)) {
+            return MAX_THUMBNAILS;
+        }
+        return null;
     }
 
     @Override
@@ -76,7 +91,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
 
         String path = RequestPaths.pathWithinApplication(request);
         String key = path + "|" + clientIp(request);
-        if (!tryAcquire(key)) {
+        if (!tryAcquire(key, maxRequests(request))) {
             log.warn("Rate limit exceeded on {}", path);
             response.setHeader("Retry-After", String.valueOf(WINDOW.toSeconds()));
             ApiErrorResponses.write(response, HttpStatus.TOO_MANY_REQUESTS, "Too many requests", LocalDateTime.now(clock));
@@ -122,13 +137,17 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     }
 
     boolean tryAcquire(String key) {
+        return tryAcquire(key, MAX_REQUESTS);
+    }
+
+    private boolean tryAcquire(String key, int maxRequests) {
         long now = clock.millis();
         if (windows.size() > CLEANUP_THRESHOLD) {
             windows.values().removeIf(window -> window.isExpired(now));
         }
         Window window = windows.compute(key, (k, current) ->
                 current == null || current.isExpired(now) ? new Window(now, 1) : current.increment());
-        return window.count() <= MAX_REQUESTS;
+        return window.count() <= maxRequests;
     }
 
     private record Window(long startMillis, int count) {

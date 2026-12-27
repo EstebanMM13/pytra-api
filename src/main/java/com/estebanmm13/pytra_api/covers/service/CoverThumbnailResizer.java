@@ -28,8 +28,9 @@ import java.util.Iterator;
  */
 final class CoverThumbnailResizer {
 
-    static final int MAX_SOURCE_DIMENSION = 4096;
-    static final long MAX_SOURCE_PIXELS = 4096L * 4096L;
+    /** Steam's largest capsule is 1200x1800; more would only cost heap (4 bytes a pixel, several decodes at once). */
+    static final int MAX_SOURCE_DIMENSION = 2048;
+    static final long MAX_SOURCE_PIXELS = 3_000_000L;
     private static final float JPEG_QUALITY = 0.85f;
 
     private CoverThumbnailResizer() {
